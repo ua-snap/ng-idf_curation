@@ -146,33 +146,25 @@ The "curation code committed" check asks whether that stage's own code files, th
 
 The `qa` fingerprint includes every stage's check results, because the report shows them. Re-finalizing a stage whose checks change therefore rebuilds the report.
 
-### Running it: the Prefect flow, served by PM2 as `snapdata`
+### Running it: the Prefect flow, served from tmux
 
-In production the pipeline is run by the Prefect flow (`ua-snap/prefect`, branch `ng-idf-pipeline`, `ng_idf/`). PM2 serves it as `snapdata` on `chinook04`, like SNAP's other flows. Each flow run downloads fresh copies of this repo (the branch you name) and of `rasdaman-audit` into `snapdata`'s `~/ngidf_flow_runs/`, so nobody needs any git settings. The data root is shared with the `snap` group.
+In production the pipeline is run by the Prefect flow (`ua-snap/prefect`, branch `ng-idf-pipeline`, `ng_idf/`). It is served from a tmux session on `chinook04` as `jdpaul3`, and each flow run downloads fresh copies of this repo (the branch you name) and of `rasdaman-audit` into `~/ngidf_flow_runs/`, so nobody needs any git settings. The data root is shared with the `snap` group.
 
-**Once, as `snapdata` on chinook04:**
+**Start serving** (once the `prefect2` environment and `~/prefect` clone exist; the flow's README has the one-time setup):
 ```bash
-pm2 --version
-conda create -y -n ngidf_prefect -c conda-forge python=3.11 prefect=2.14.13 paramiko "griffe<1.0" "pydantic<2.11"
-git clone --branch ng-idf-pipeline https://github.com/ua-snap/prefect.git ~/prefect-ngidf
-ssh -i ~/.ssh/id_rsa -o BatchMode=yes snapdata@chinook04.rcs.alaska.edu true && echo key ok
-~/miniconda3/bin/python3 --version
-sbatch --test-only --partition=t2small --qos=tier2 --wrap=true
-pm2 start ~/prefect-ngidf/ng_idf/pm2.config.js
-pm2 save
+ssh jdpaul3@chinook04.rcs.alaska.edu
+tmux new -s ngidf
+conda activate prefect2
+cd ~/prefect
+git pull
+export PYTHONPATH=$PWD
+python ng_idf/ngidf_pipeline.py
 ```
+When it says `ng-idf-pipeline` is being served, detach (Ctrl-b, then d) and log out. `tmux attach -t ngidf` on chinook04 brings it back.
 
 **Each run:** at `https://prefect.earthmaps.io`, go to **Deployments → ng-idf-pipeline → Run → Custom run**. Name the run and set `branch_name` to a branch of this repo (default `main`).
 
-**After the flow's code changes**, as `snapdata`, when no flow run is in progress:
-```bash
-cd ~/prefect-ngidf
-git pull
-pm2 restart ngidf_pipeline
-```
-Changes to this repo need no restart.
-
-The flow's README in the prefect repo explains each step.
+**After the flow's code changes**, when no flow run is in progress: Ctrl-c in the tmux session, `git pull`, and start `python ng_idf/ngidf_pipeline.py` again. Changes to this repo need no restart.
 
 ### A new model version
 
