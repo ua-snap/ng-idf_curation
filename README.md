@@ -36,13 +36,16 @@ App behaviours we reproduce rather than correct:
 
 ## Coverages
 
-All three are place-indexed. All axes are integer indices with an `encoding` attribute, a Python-literal dict from index to label, which `ast.literal_eval` can read (the data-API convention).
+All three are indexed by place and land cover. All axes are integer indices with an `encoding` attribute, a Python-literal dict from index to label, which `ast.literal_eval` can read (the data-API convention).
+
+**Land cover.** Every coverage has a `land_cover` axis right after `location`, with the ten land covers of the app's Point Mode: 0 `open`, 1 `evergreen`, 2 `deciduous`, 3 `mixed`, 4 `crop`, 5 `grass`, 6 `shrub`, 7 `pasture`, 8 `wetland`, 9 `moss`. The global attribute `current_land_cover` (a Python-literal dict, location index → land-cover index) gives each place's own cover. That entry is the place as it is, with its own LAI and canopy height. The other entries are the same place run with a different cover (`ngidf/landcover.py`), whose LAI and canopy height are a provisional stand-in until the author gives his rule. `ngidf/landcover.py` (`SCOPE`) also sets which places get the other covers: for now only the five reference places, as a test. Entries that weren't run are nodata. Precipitation (`P`) is the same for every cover.
 
 ### `ngidf_places`: the curves
 
 | Axis | Size | Labels |
 |---|---|---|
 | `location` | 565 | SNAP API place id (`AK1` …) |
+| `land_cover` | 10 | Point Mode land covers (above) |
 | `dataset` | 24 | `Daymet_historical`; `WRF_historical/medium/high`; `CESM_{hist,futu}_LE{2,4,7,9}` (full period); the same 8 with `_nearterm`; `CESM_{hist,futu}_ensemble_mean[_nearterm]` |
 | `variable` | 2 | `P` (precipitation IDF), `W_veg` (NG-IDF) |
 | `duration` | 7 | 1, 3, 6, 12, 24, 48, 72 h (Daymet: 24/48/72 only) |
@@ -62,7 +65,7 @@ The ensemble mean is the arithmetic mean of the 4 members' magnitudes, as in the
 
 These let a plot show the empirical points.
 
-- **Axes:** `location`, `dataset` (the 12 full-period runs), `variable`, `duration`, `am_index` (0–32).
+- **Axes:** `location`, `land_cover`, `dataset` (the 12 full-period runs), `variable`, `duration`, `am_index` (0–32).
 - **Bands:**
   - `am_depth` (mm)
   - `water_year`
@@ -74,7 +77,7 @@ These let a plot show the empirical points.
 
 The same curves as `ngidf_places`, stored as the fit they come from: 3 numbers per curve instead of 255. The SNAP API can compute any curve, its CI and the ensemble range from them, for a plot or a CSV download.
 
-- **Axes:** `location`, `dataset` (the same 24 as `ngidf_places`), `variable`, `duration`.
+- **Axes:** `location`, `land_cover`, `dataset` (the same 24 as `ngidf_places`), `variable`, `duration`.
 - **Bands:**
   - `xi`, `alpha` (float32, mm): the Gumbel location and scale from the app's L-moment fit
   - `n_fit` (int16): number of annual maxima fitted (31 full period, 15 near-term); nodata for ensemble rows
@@ -84,7 +87,7 @@ The same curves as `ngidf_places`, stored as the fit they come from: 3 numbers p
 
 The formulas, the k table and the measured agreement with `ngidf_places` are in the file's metadata (`curve_formula`, `ci_formula`, `ensemble_rows`, `ci_k_table`, `agreement_with_ngidf_places`). A server can read them from there, so its formulas can't drift from the data. The coverage stage fails if the depths or the ensemble range differ from `ngidf_places` by more than 0.01 mm, and warns if the CI differs by more than bootstrap noise.
 
-Run inputs per place (forcing cells, land cover, LAI, height, and whether they came from the author's table) ship as `ngidf_places_inputs.csv`. Global metadata carries the method statement, the adaptations, provenance and the list of nodata places.
+Run inputs per place (forcing cells, land cover, LAI, height, and whether they came from the author's table) ship as `ngidf_places_inputs.csv`. The inputs of each land-cover entry (DHSVM class, LAI, height, `site` or `stand-in`, and whether it has curves) ship as `ngidf_places_landcover_inputs.csv`. Global metadata carries the method statement, the adaptations, provenance and the list of nodata places.
 
 ## Layout
 
@@ -120,7 +123,7 @@ Large data lives outside the repo, in `DATA_ROOT` (`config/paths.env`):
 1. Environments, app checkout and source-data checksums.
 2. Places, defaults, and the forcing (11 WRF/CESM datasets and Daymet).
 3. DHSVM build, then reference runs on the author's own inputs.
-4. Production runs, then coverage (with SNAP's Rasdaman metadata check, from the `rasdaman-audit` clone set in `RASDAMAN_AUDIT`), then QA and the HTML report.
+4. Production runs (each place with its own land cover) and the land-cover scenario runs (`runs_landcover`: the same places with each other Point Mode cover), then coverage (with SNAP's Rasdaman metadata check, from the `rasdaman-audit` clone set in `RASDAMAN_AUDIT`), then QA and the HTML report.
 
 Each stage writes into `stages/<stage>/<fingerprint>/`. The fingerprint is a hash of exactly what the stage reads: its code, input content, parameters and environment. A stage whose report passed is skipped, and nothing is overwritten. The Prefect flow (`ua-snap/prefect`, `ng_idf/`) drives the same commands and turns each stage's `report.json` into artifacts.
 
@@ -150,7 +153,7 @@ The `qa` fingerprint includes every stage's check results, because the report sh
 3. Write the label to `config/model_versions/CURRENT`, or pass `--model-version`.
 4. Run the pipeline.
 
-Only the stages that read the app rerun: app, DHSVM build, reference, runs, coverage and QA. The app stage then reports what changed in the author's code, including method settings such as the CI level and the `Pixel.CENTER` columns. The QA report compares the new curves with the baseline release.
+Only the stages that read the app rerun: app, DHSVM build, reference, runs, runs_landcover, coverage and QA. The app stage then reports what changed in the author's code, including method settings such as the CI level and the `Pixel.CENTER` columns. The QA report compares the new curves with the baseline release.
 
 ## Status
 

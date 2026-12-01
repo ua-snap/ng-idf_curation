@@ -52,9 +52,9 @@ We precompute **NG-IDF curves** (next-generation intensity-duration-frequency: r
 
 The product is a set of Rasdaman coverages that the SNAP API serves to the web page. Every curve in them is the result of the NG-IDF app's method (DHSVM, annual maxima, Gumbel fit), run once per release on Chinook. Nothing runs when a user asks for a curve: Rasdaman returns stored numbers, and the SNAP API at most applies one formula.
 
-### Phase 1A (in development): places, one land cover each
+### Phase 1 (in development): places, by land cover
 
-Each of the 565 SNAP API places is run with the land cover, LAI and canopy height of its own 1 km cell. Three coverages, all indexed by place:
+Each of the 565 SNAP API places is run with the land cover, LAI and canopy height of its own 1 km cell (Phase 1A). The same place can also be run with each of the other land covers of the app's Point Mode, to show how the curves change after fire, clearing or development (Phase 1B). Three coverages, all indexed by place and land cover:
 
 | Coverage | Holds | Per curve | Used for |
 |---|---|---|---|
@@ -62,38 +62,39 @@ Each of the 565 SNAP API places is run with the land cover, LAI and canopy heigh
 | `ngidf_places` | depth, CI and ensemble range at 51 return periods (2 to 100, and 500 years) | 255 values | Direct lookup; the reference the fit is checked against |
 | `ngidf_places_am` | annual maxima: depth, water year, peak date, mechanism, used in fit | 33 years × 5 values | Bar chart of the yearly maxima behind each full-period curve |
 
-`ngidf_places_fit` as xarray shows it (release `omega-sakurai-r`):
+`ngidf_places_fit` as xarray shows it (test build of 2026-11-30, with the land-cover axis):
 
 ```
->>> xr.open_dataset("ngidf_places_fit.nc")
-<xarray.Dataset> Size: 2MB
-Dimensions:   (location: 565, dataset: 24, variable: 2, duration: 7)
+>>> xr.open_dataset("ngidf_places_fit.nc", mask_and_scale=False)
+<xarray.Dataset> Size: 19MB
+Dimensions:     (location: 565, land_cover: 10, dataset: 24, variable: 2, duration: 7)
 Coordinates:
-  * location  (location) int32 2kB 0 1 2 3 4 5 6 7 8 9 ... 555 556 557 558 559 560 561 562 563 564
-  * dataset   (dataset) int32 96B 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23
-  * variable  (variable) int32 8B 0 1
-  * duration  (duration) int32 28B 0 1 2 3 4 5 6
+  * location    (location) int32 2kB 0 1 2 3 4 5 6 ... 559 560 561 562 563 564
+  * land_cover  (land_cover) int32 40B 0 1 2 3 4 5 6 7 8 9
+  * dataset     (dataset) int32 96B 0 1 2 3 4 5 6 7 ... 16 17 18 19 20 21 22 23
+  * variable    (variable) int32 8B 0 1
+  * duration    (duration) int32 28B 0 1 2 3 4 5 6
 Data variables:
-    xi        (location, dataset, variable, duration) float32 759kB ...
-    alpha     (location, dataset, variable, duration) float32 759kB ...
-    n_fit     (location, dataset, variable, duration) int16 380kB ...
-Attributes: (12/19)
+    xi          (location, land_cover, dataset, variable, duration) float32 8MB ...
+    alpha       (location, land_cover, dataset, variable, duration) float32 8MB ...
+    n_fit       (location, land_cover, dataset, variable, duration) int16 4MB ...
+Attributes: (12/22)
     title:                        Gumbel fits behind the NG-IDF and precipitation IDF curves for ...
     fit_method:                   xi and alpha are the L-moment Gumbel fit (lmom samlmu and pelgu...
     curve_formula:                depth_mm(p) = xi - alpha * ln(-ln(p)), where p = 1 - 1/T is the...
     ci_formula:                   ci_lower(p) = xi + alpha * k_lower[n_fit](p) and ci_upper(p) = ...
     ensemble_rows:                Rows named *_ensemble_mean*: xi and alpha are the means of the ...
-    ci_k_table:                   {"ci_level_percent": 90.0, "quantiles": [0.05, 0.95], "probabil...
+    ci_k_table:                   {"ci_level_percent": 9, "quantiles": [0.05, 0.95], "probabiliti...
     ...                           ...
-    processing_code:              github.com/ua-snap ng-idf_curation commit 214e001e9e739f58bd8a5...
+    processing_code:              github.com/ua-snap ng-idf_curation commit 7880d60e7d39d59e104a1...
     places_source:                SNAP API, https://earthmaps.io/places/communities, region Alask...
     nodata_locations:             All entries are nodata for AK357 Shemya Station, AK441 Eareckso...
     units:                        mm (depth over the duration); inches = mm / 25.4
     creator:                      Scenarios Network for Alaska and Arctic Planning (SNAP), Univer...
-    date_created:                 2026-11-24
+    date_created:                 2026-11-30
 ```
 
-Index labels are in each axis's `encoding` attribute: `dataset` 0 Daymet_historical, 1–3 WRF historical / medium / high, 4–11 the 8 CESM members (full period), 12–19 the same 8 near-term, 20–23 CESM ensemble means; `variable` 0 P (precipitation), 1 W_veg (NG); `duration` 1, 3, 6, 12, 24, 48, 72 h. Daymet is daily, so its 1 to 12 h entries are nodata.
+Index labels are in each axis's `encoding` attribute: `land_cover` 0 open, 1 evergreen, 2 deciduous, 3 mixed, 4 crop, 5 grass, 6 shrub, 7 pasture, 8 wetland, 9 moss; `dataset` 0 Daymet_historical, 1–3 WRF historical / medium / high, 4–11 the 8 CESM members (full period), 12–19 the same 8 near-term, 20–23 CESM ensemble means; `variable` 0 P (precipitation), 1 W_veg (NG); `duration` 1, 3, 6, 12, 24, 48, 72 h. Daymet is daily, so its 1 to 12 h entries are nodata.
 
 **From 3 numbers to a curve.** The app fits a 2-parameter Gumbel distribution to each series of annual maxima. That fit is ξ (location, mm) and α (scale, mm), and the whole curve follows from them:
 
@@ -101,6 +102,12 @@ Index labels are in each axis's `encoding` attribute: `dataset` 0 Daymet_histori
 - 90% band = ξ + α · k(T, n_fit), with k from the table in the `ci_k_table` attribute
 
 The app gets its band by drawing 500 samples from the fitted curve and refitting each one, so the band depends only on ξ, α and the number of years fitted (n_fit: 31 full period, 15 near-term). The k table is that band computed once from a million draws. Ensemble rows hold the mean ξ and α of the 4 members, which gives the app's ensemble mean curve exactly; they have no band, and the member range is the min and max of the 4 member curves. The formulas, the k table and the measured agreement with `ngidf_places` are in the file's attributes, so the SNAP API reads them from the coverage instead of keeping its own copy. The coverage stage fails if any depth or ensemble range rebuilt this way is more than 0.01 mm from `ngidf_places` (the release: 0.0051 mm at most, over 178,438 curves).
+
+**Which land-cover index to read.** The global attribute `current_land_cover` (a Python-literal dict, location index → land-cover index) gives each place's own cover: that entry is the place as it is, with its own LAI and canopy height, and it is what the earlier releases held. Any other index is the same place with its land cover changed. Entries that weren't run are nodata. Precipitation (`P`) is the same for every cover; only NG changes. The inputs of every entry (DHSVM class, LAI, height, `site` or `stand-in`, and whether it has curves) are in `ngidf_places_landcover_inputs.csv`.
+
+**Provisional, and only 5 places so far.** H. Yan hasn't yet said which LAI and canopy height go with a changed cover. Until he does, the other covers use a stand-in (`ngidf/landcover.py`): the median LAI and height of that class in his Interior table, LAI and height 0 for Open, and the Grass values for Moss, which runs as DHSVM class 6 as the app's Moss card does. The live app keeps the cell's own LAI and height when you pick another cover, which can't serve here: half the places are Open (LAI 0, height 0). While the rule is a stand-in, the other covers are run only for the 5 reference places (`SCOPE = 'reference'` in `ngidf/landcover.py`; 540 runs). Switching to `'all'` runs about 60,000.
+
+**The layout changed on 2026-11-30.** Releases up to `omega-sakurai-r` have no `land_cover` axis. A coverage ingested from them must be deleted and ingested again from a newer release, and an API reading it must add the `land_cover` index: `current_land_cover[location]` gives what the old layout held.
 
 ![Fairbanks, Daymet, NG-IDF 24 h: curve and 90% band computed from xi, alpha and n_fit](docs/images/coverage_fit_curve.png)
 
@@ -110,7 +117,7 @@ The image is drawn from the coverage by `scripts/reports/coverage_fit_figure.py`
 
 | Phase | What | Fit coverage dimensions |
 |---|---|---|
-| 1B | The same places, run once per land cover, to show how curves change after fire, clearing or development. Unrealistic combinations are nodata | `location: 565, land_cover: 10, dataset: 24, variable: 2, duration: 7` |
+| 1B | The same places, run once per land cover. The coverages already have this axis; it waits on H. Yan's LAI and height rule, then `SCOPE = 'all'`. Unrealistic combinations are nodata | `location: 565, land_cover: 10, dataset: 24, variable: 2, duration: 7` |
 | 2A | Every 1 km cell in Alaska, with its own land cover (Alaska Albers grid) | `y: 2035, x: 3727, dataset: 24, variable: 2, duration: 7` |
 | 2B | Every 1 km cell, run once per land cover | `y: 2035, x: 3727, land_cover: 10, dataset: 24, variable: 2, duration: 7` |
 
@@ -205,7 +212,7 @@ The tmux session exists on `chinook04` only, so log in to that node by name. Sto
 
 ### What a run does and how long it takes
 
-The flow clones or updates the curation repo, plans which stages need to run, submits them to Slurm, waits, checks each stage's results, and finally builds the QC package. Unchanged stages are reused in seconds. A full rerun of the ~6,700 model runs takes about an hour on 8 nodes when the queue is quiet; places, coverage and QA take a few minutes each. Results land in `$DATA_ROOT/packages/<time>_a582a5c_<run name>/`.
+The flow clones or updates the curation repo, plans which stages need to run, submits them to Slurm, waits, checks each stage's results, and finally builds the QC package. Unchanged stages are reused in seconds. A full rerun of the ~6,700 model runs takes about an hour on 8 nodes when the queue is quiet. The land-cover scenario runs (`runs_landcover`) take about 20 minutes for the 5 reference places (540 runs on one node); for all places (~60,000 runs) they would take about 550 CPU-hours, split into array tasks of 800 runs. Places, coverage and QA take a few minutes each. Results land in `$DATA_ROOT/packages/<time>_a582a5c_<run name>/`.
 
 ### Problems we hit, and the fixes
 
@@ -254,7 +261,8 @@ A flow run uses the text only after it is committed and pushed.
 **Ours**
 - Ingest the three coverages of `omega-sakurai-r` into SNAP's Rasdaman server (separate step on that server), with the recipes in its `rasdaman/` folder.
 - SNAP API endpoint for NG-IDF: read `ngidf_places_fit`, compute depth and CI with the formulas and k table in its metadata, and serve JSON for the web page's plotly charts and a CSV download (section 5).
-- Phase 1B prep: a `land_cover` axis in the coverage builder and a per-place land-cover override in the runs, so that only the LAI and height rule waits on H. Yan.
+- Phase 1B: the plumbing is done (2026-11-30): the `land_cover` axis, the `runs_landcover` stage and a stand-in LAI and height rule, tested at the 5 reference places. When H. Yan answers: put his rule in `ngidf/landcover.py` (`scenario_values`, `plausible`), set `SCOPE = 'all'` and run the flow.
+- Re-ingest the coverages from the next release: their shape changed (land-cover axis).
 - Optional: count rain-bucket reset hours affected in our cells (Slurm job, about 76 GB of reads), if H. Yan asks how often it happens.
 - Merge `prefect-flow` and `ng-idf-pipeline` into `main` once the first draft is accepted.
 - Open questions: running the land around each town (zones), forest damping of snowmelt at Juneau, anchoring to an observed baseline (delta method), Phase 2 wall-to-wall design (1 km; compute is about 18 M DHSVM runs for 2A).

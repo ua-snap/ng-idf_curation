@@ -68,7 +68,7 @@ STEPS = [
               'the ground (rain plus snowmelt) hour by hour; the largest amount in each year is taken for each '
               'duration (1 hour to 3 days); a curve is fitted to those yearly maxima to estimate the 2- to '
               '100-year events, with a confidence interval.',
-         inputs=[], output='Curves for every place', stages=['runs']),
+         inputs=[], output='Curves for every place', stages=['runs', 'runs_landcover']),
     dict(id='coverage', title='Package the results',
          what='All curves go into one netCDF file per product, in the layout the SNAP data API (Rasdaman) '
               'serves, with the method described in the file metadata.',
@@ -617,6 +617,12 @@ def results_for_step(st, names, reps, qa):
                  + tbl([dict(status=c['status'], check=c['name'], detail=c['detail']) for c in plain_checks(r)], cls='checks'))
         if n == 'runs' and r.get('tables', {}).get('status'):
             H.append('<p class="small">Runs by dataset:</p>' + tbl(r['tables']['status']))
+        if n == 'runs_landcover' and r.get('tables', {}).get('stand_in_inputs'):
+            H.append('<p class="small">Inputs of the changed land covers (provisional stand-in; the place\'s own '
+                     'cover keeps its own values):</p>' + tbl(r['tables']['stand_in_inputs'],
+                                                             labels=dict(land_cover='Land cover', cover_code='DHSVM class',
+                                                                         lai='LAI', height_m='Canopy height (m)')))
+            H.append('<p class="small">Runs by land cover:</p>' + tbl(r['tables']['status']))
     if st['id'] == 'runs' and qa:
         f = qa['fits']
         fid = qa['fidelity']
@@ -643,6 +649,15 @@ def glance(qa, qa_out):
          '<h3>NG / precipitation by land cover (100-year 24-hour, WRF historical)</h3>' + tbl(sci['ng_over_p_by_cover'])]
     if sci.get('mechanism_24h'):
         H.append('<h3>What produced the 24-hour NG annual maxima</h3>' + tbl(sci['mechanism_24h']))
+    if (sci.get('landcover') or {}).get('rows'):
+        H.append('<h3>Land-cover scenarios: 100-year 24-hour NG by land cover</h3><p>The same place with each land '
+                 'cover of the app\'s Point Mode. The LAI and canopy height of a changed cover are a provisional '
+                 'stand-in until the author gives his rule. Precipitation does not depend on the cover (largest '
+                 f"difference between covers {sci['landcover']['p_max_abs_diff_mm']} mm), so only NG is shown.</p>"
+                 + tbl(sci['landcover']['rows'], labels=dict(place='Place', land_cover='Land cover',
+                                                             NG_WRF_hist='WRF historical', NG_Daymet='Daymet',
+                                                             NG_CESM_futu='CESM future (ens. mean)',
+                                                             NG_over_P_WRF_hist='NG / P, WRF historical')))
     c = sci['cesm_change_ng_100yr_24h_pct']
     H.append(f'<p>CESM future vs historical, 100-year 24-hour NG: median change {c["median"]}% '
              f'(10th–90th percentile over places {c["p10"]}% to {c["p90"]}%).</p>')

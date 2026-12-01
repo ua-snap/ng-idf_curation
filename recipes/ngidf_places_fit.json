@@ -17,11 +17,11 @@
   "recipe": {
     "name": "general_coverage",
     "options": {
-      "tiling": "ALIGNED [0:564, 0:23, 0:1, 0:6] tile size 1898400",
+      "tiling": "ALIGNED [0:56, 0:9, 0:23, 0:1, 0:6] tile size 1915200",
       "wms_import": false,
       "import_order": "ascending",
       "coverage": {
-        "crs": "OGC/0/Index1D?axis-label=\"location\"@OGC/0/Index1D?axis-label=\"dataset\"@OGC/0/Index1D?axis-label=\"variable\"@OGC/0/Index1D?axis-label=\"duration\"",
+        "crs": "OGC/0/Index1D?axis-label=\"location\"@OGC/0/Index1D?axis-label=\"land_cover\"@OGC/0/Index1D?axis-label=\"dataset\"@OGC/0/Index1D?axis-label=\"variable\"@OGC/0/Index1D?axis-label=\"duration\"",
         "metadata": {
           "type": "xml",
           "global": "auto"
@@ -53,22 +53,28 @@
               "gridOrder": 0,
               "resolution": 1
             },
+            "land_cover": {
+              "min": "${netcdf:variable:land_cover:min}",
+              "max": "${netcdf:variable:land_cover:max}",
+              "gridOrder": 1,
+              "resolution": 1
+            },
             "dataset": {
               "min": "${netcdf:variable:dataset:min}",
               "max": "${netcdf:variable:dataset:max}",
-              "gridOrder": 1,
+              "gridOrder": 2,
               "resolution": 1
             },
             "variable": {
               "min": "${netcdf:variable:variable:min}",
               "max": "${netcdf:variable:variable:max}",
-              "gridOrder": 2,
+              "gridOrder": 3,
               "resolution": 1
             },
             "duration": {
               "min": "${netcdf:variable:duration:min}",
               "max": "${netcdf:variable:duration:max}",
-              "gridOrder": 3,
+              "gridOrder": 4,
               "resolution": 1
             }
           }

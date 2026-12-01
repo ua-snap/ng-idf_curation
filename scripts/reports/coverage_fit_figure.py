@@ -5,7 +5,9 @@ metadata, then draws the curve and its CI the way the SNAP API would compute the
     depth(T) = xi - alpha * ln(-ln(1 - 1/T))        CI(T) = xi + alpha * k(T, n_fit)
 
     python -I scripts/reports/coverage_fit_figure.py <ngidf_places_fit.nc> <out.png> [--place AK124]
-        [--dataset Daymet_historical] [--variable W_veg] [--duration 24]
+        [--land-cover evergreen] [--dataset Daymet_historical] [--variable W_veg] [--duration 24]
+
+Without --land-cover, the place's own land cover (the file's current_land_cover attribute).
 """
 import argparse
 import ast
@@ -29,14 +31,19 @@ def main():
     ap.add_argument('out_png')
     ap.add_argument('--place', default='AK124')
     ap.add_argument('--place-name', default='Fairbanks')
+    ap.add_argument('--land-cover', help="land cover key (default: the place's own)")
     ap.add_argument('--dataset', default='Daymet_historical')
     ap.add_argument('--variable', default='W_veg')
     ap.add_argument('--duration', default=24, type=int)
     a = ap.parse_args()
 
     with Dataset(a.fit_nc, 'r') as nc:
-        ix = (index(nc, 'location', a.place), index(nc, 'dataset', a.dataset),
-              index(nc, 'variable', a.variable), index(nc, 'duration', a.duration))
+        li = index(nc, 'location', a.place)
+        ix = (li, index(nc, 'dataset', a.dataset), index(nc, 'variable', a.variable), index(nc, 'duration', a.duration))
+        if 'land_cover' in nc.dimensions:   # files with the land-cover axis (location, land_cover, ...)
+            lc = index(nc, 'land_cover', a.land_cover) if a.land_cover else \
+                ast.literal_eval(nc.current_land_cover)[li]
+            ix = (li, lc) + ix[1:]
         xi, alpha, n = float(nc['xi'][ix]), float(nc['alpha'][ix]), nc['n_fit'][ix]
         k = json.loads(nc.ci_k_table)
     probs = np.array(k['probabilities'])

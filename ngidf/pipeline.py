@@ -39,6 +39,7 @@ import time
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'ngidf'))
 import appinfo  # noqa: E402
+import landcover  # noqa: E402
 
 # Bump when the meaning of a stage's outputs changes without a change in the files it hashes.
 SCHEMA = 1
@@ -729,18 +730,7 @@ class RunsStage(Stage):
     def checks(self, ctx, out):
         import pandas as pd
         m = pd.read_csv(ctx.stage_dir(self.name) / 'manifest.csv')
-        st, errs = [], {}
-        for r in m.itertuples(index=False):
-            rj = out / r.place_id / r.dataset / 'run.json'
-            j = json.loads(rj.read_text()) if rj.exists() else {}
-            s = j.get('status', 'missing')
-            st.append(s)
-            if s == 'failed':
-                log = rj.parent / 'dhsvm.log'
-                msg = next((l.strip() for l in log.read_text().splitlines() if 'error' in l.lower()), j.get('error', '?')) \
-                    if log.exists() else j.get('error', '?')
-                errs.setdefault(msg[:200], []).append(f'{r.place_id}/{r.dataset}')
-        m['status'] = st
+        m['status'], errs = run_statuses(m, out)
         counts = m.groupby(['dataset', 'status']).size().unstack(fill_value=0).reset_index()
         n_ok, n = int((m.status == 'ok').sum()), len(m)
         unexplained = {k: v for k, v in errs.items() if 'Trunk space' not in k}
@@ -751,6 +741,109 @@ class RunsStage(Stage):
                    '; '.join(f'{len(v)}x {k}' for k, v in errs.items()) or 'no failures')]
         fails = [dict(message=k, runs=len(v), examples=', '.join(v[:5])) for k, v in errs.items()]
         return c, dict(runs=n, ok=n_ok), dict(status=counts.to_dict('records'), failures=fails), ''
+
+
+def run_batch_dir(r):
+    """A manifest row's output directory (as run_dir in ngidf/run_batch.py)."""
+    d = getattr(r, 'run_dir', None)
+    return d if isinstance(d, str) and d else f'{r.place_id}/{r.dataset}'
+
+
+def run_statuses(m, out):
+    """Status of each manifest row's run ('ok', 'failed' or 'missing'), and the failures grouped by the
+    DHSVM error line: {message: [run dir, ...]}, run dir = <place>/<dataset> or <place>/<land cover>/<dataset>."""
+    st, errs = [], {}
+    for r in m.itertuples(index=False):
+        rd = run_batch_dir(r)
+        rj = out / rd / 'run.json'
+        j = json.loads(rj.read_text()) if rj.exists() else {}
+        s = j.get('status', 'missing')
+        st.append(s)
+        if s == 'failed':
+            log = rj.parent / 'dhsvm.log'
+            msg = next((l.strip() for l in log.read_text().splitlines() if 'error' in l.lower()), j.get('error', '?')) \
+                if log.exists() else j.get('error', '?')
+            errs.setdefault(msg[:200], []).append(rd)
+    return st, errs
+
+
+class RunsLandcoverStage(RunsStage):
+    name = 'runs_landcover'
+    title = 'Land-cover scenario runs'
+    code = ['ngidf/landcover.py', 'ngidf/run_point.py', 'ngidf/run_batch.py', 'slurm/stages/runs.sbatch']
+    explain = ("Runs the app at each place once more for each of the other land covers of the app's Point Mode, "
+               'so the curves show how NG changes when the cover changes (fire, clearing, development). The LAI '
+               'and canopy height of a changed cover are a provisional stand-in until the author gives his rule. '
+               'Which places get these runs is set in ngidf/landcover.py.')
+    RUNS_PER_TASK = 800     # about 30 minutes per array task with 16 runs in parallel
+
+    def scope(self, defaults):
+        return REFERENCE_PLACES if landcover.SCOPE == 'reference' else list(defaults.id)
+
+    def table(self, ctx):
+        """landcover.scenario_table: one row per place with a land cover and per class."""
+        import pandas as pd
+        defaults = pd.read_csv(ctx.require('defaults') / 'place_defaults.csv')
+        return landcover.scenario_table(defaults, ctx.require('app') / 'app/static/gridcell_current_lulc.csv',
+                                        self.scope(defaults))
+
+    def manifest_rows(self, ctx):
+        base = super().manifest_rows(ctx)       # one row per place and dataset, with the place's own inputs
+        t = self.table(ctx)
+        t = t[t.run][['id', 'land_cover_index', 'land_cover', 'cover_code', 'lai', 'height_m', 'source']]
+        m = (base.drop(columns=['cover', 'lai', 'height', 'defaults_source'])
+             .merge(t.rename(columns={'id': 'place_id', 'cover_code': 'cover', 'height_m': 'height'}), on='place_id'))
+        m = m.sort_values(['place_id', 'land_cover_index', 'dataset'], kind='stable').drop(columns='land_cover_index')
+        m['run_dir'] = m.place_id + '/' + m.land_cover + '/' + m.dataset
+        return m.reset_index(drop=True)
+
+    def inputs(self, ctx):
+        # the table also holds the inputs of the covers that are not run; it ships with the coverage
+        return dict(super().inputs(ctx), table=sha256_bytes(self.table(ctx).to_csv(index=False).encode()),
+                    scope=landcover.SCOPE)
+
+    def prepare(self, ctx, d):
+        super().prepare(ctx, d)
+        t = d / 'out' / 'landcover_table.csv'
+        if not t.exists():
+            self.table(ctx).to_csv(t, index=False)
+
+    def jobs(self, ctx):
+        import pandas as pd
+        m = ctx.stage_dir(self.name) / 'manifest.csv'
+        n = len(pd.read_csv(m)) if m.exists() else len(self.manifest_rows(ctx))
+        if not n:
+            return []
+        k = -(-n // self.RUNS_PER_TASK)
+        return [Job('run', 'slurm/stages/runs.sbatch', [str(k)], array=f'0-{k - 1}')]
+
+    def checks(self, ctx, out):
+        import pandas as pd
+        m = pd.read_csv(ctx.stage_dir(self.name) / 'manifest.csv')
+        t = pd.read_csv(out / 'landcover_table.csv')
+        c = [check('scenario table written', len(t) > 0, f'{len(t)} rows (place x land cover)')]
+        if not len(m):
+            c.append(check('scenario runs', True, f"none: no place in scope ('{landcover.SCOPE}')"))
+            return c, dict(runs=0, ok=0, places=0, scope=landcover.SCOPE), {}, ''
+        m['status'], errs = run_statuses(m, out)
+        n_ok, n, missing = int((m.status == 'ok').sum()), len(m), int((m.status == 'missing').sum())
+        unexplained = {k: v for k, v in errs.items() if 'Trunk space' not in k}
+        failed = '; '.join(f'{len(v)}x {k}' for k, v in errs.items())
+        places = m.place_id.nunique()
+        c += [check('every run has a result', missing == 0, f'{missing} missing'),
+              check('runs completed', n_ok == n, f'{n_ok} of {n} ok' + (f'; {failed}' if failed else ''),
+                    warn=not unexplained),
+              check('every failure has a known cause', not unexplained, failed or 'no failures'),
+              check('LAI and canopy height of the changed covers', False,
+                    f"provisional {landcover.RULE}, until the author gives his rule; {places} places in scope "
+                    f"('{landcover.SCOPE}')", warn=True)]
+        order = lambda df: df.sort_values('land_cover', key=lambda s: s.map(landcover.INDEX))  # noqa: E731
+        counts = order(m.groupby(['land_cover', 'status']).size().unstack(fill_value=0).reset_index())
+        inputs = order(t[t.source == 'stand-in'].drop_duplicates('land_cover')
+                       [['land_cover', 'cover_code', 'lai', 'height_m']]).to_dict('records')
+        fails = [dict(message=k, runs=len(v), examples=', '.join(v[:5])) for k, v in errs.items()]
+        return c, dict(runs=n, ok=n_ok, places=places, scope=landcover.SCOPE), \
+            dict(status=counts.to_dict('records'), stand_in_inputs=inputs, failures=fails), ''
 
 
 def runs_detail(n_ok, n, errs, unexplained):
@@ -801,18 +894,21 @@ def fit_checks(f):
 class CoverageStage(Stage):
     name = 'coverage'
     title = 'Coverage files (netCDF for Rasdaman)'
-    needs = ['runs', 'places', 'defaults', 'app', 'env_ngidf']
-    code = ['ngidf/build_coverage.py', 'ngidf/appinfo.py', 'slurm/stages/coverage.sbatch', 'recipes/*.json']
+    needs = ['runs', 'runs_landcover', 'places', 'defaults', 'app', 'env_ngidf']
+    code = ['ngidf/build_coverage.py', 'ngidf/appinfo.py', 'ngidf/landcover.py', 'slurm/stages/coverage.sbatch',
+            'recipes/*.json']
 
     explain = ('Collects all runs into the three place-indexed netCDF files the data API will serve: the curves, the '
                'annual maxima behind them, and the Gumbel fit behind each curve (with the formulas to rebuild the '
-               'curves from it). The method, versions and nodata places are written into the file metadata.')
+               'curves from it), each with a land-cover axis: the place\'s own cover and the other Point Mode '
+               'covers. The method, versions and nodata places are written into the file metadata.')
 
     def inputs(self, ctx):
         meta_keys = ['MODEL_LABEL', 'MODEL_DESCRIPTION', 'UPSTREAM_REPO', 'UPSTREAM_BRANCH', 'APP_REPO', 'APP_REF',
                      'APP_COMMIT']  # the model-file values written into the coverage metadata
         audit = ctx.paths.get('RASDAMAN_AUDIT', '')
-        return dict(runs=ctx.fingerprint('runs'), model={k: ctx.model.get(k) for k in meta_keys},
+        return dict(runs=ctx.fingerprint('runs'), runs_landcover=ctx.fingerprint('runs_landcover'),
+                    model={k: ctx.model.get(k) for k in meta_keys},
                     places=sha256_file(ctx.require('places') / 'places_ak.csv'),
                     defaults=sha256_file(ctx.require('defaults') / 'place_defaults.csv'),
                     # the metadata check's version: a new commit of the audit re-runs the stage
@@ -821,6 +917,8 @@ class CoverageStage(Stage):
     def env(self, ctx):
         return dict(NGIDF_ENV=str(ctx.require('env_ngidf') / 'env'), APP_DIR=str(ctx.require('app') / 'app'),
                     RUNS_ROOT=str(ctx.require('runs')), PLACES_CSV=str(ctx.require('places') / 'places_ak.csv'),
+                    LC_RUNS_ROOT=str(ctx.require('runs_landcover')),
+                    LC_TABLE=str(ctx.require('runs_landcover') / 'landcover_table.csv'),
                     DEFAULTS_CSV=str(ctx.require('defaults') / 'place_defaults.csv'),
                     MODEL_FILE=str(ctx.model_file), RASDAMAN_AUDIT=ctx.paths.get('RASDAMAN_AUDIT', ''))
 
@@ -842,7 +940,9 @@ class CoverageStage(Stage):
         else:
             c.append(check('rasdaman metadata check', False, 'RASDAMAN_AUDIT not set: not run', warn=True))
         counts = [dict(dataset=k, places=v) for k, v in s['counts'].items()]
-        return c, dict(ci_level_percent=s.get('ci_level_percent')), dict(places_per_dataset=counts), ''
+        lc = [dict(land_cover=k, places=v) for k, v in s.get('landcover_counts', {}).items()]
+        return c, dict(ci_level_percent=s.get('ci_level_percent')), \
+            dict(places_per_dataset=counts, places_per_land_cover=lc), ''
 
 
 def report_checks(ctx, name):
@@ -856,7 +956,7 @@ def report_checks(ctx, name):
 class QaStage(Stage):
     name = 'qa'
     title = 'Quality checks and report'
-    needs = ['coverage', 'runs', 'env_report']
+    needs = ['coverage', 'runs', 'runs_landcover', 'env_report']
     code = ['ngidf/qa/*.py', 'slurm/stages/qa.sbatch']
     explain = ('Checks every run against the author\'s code (what our wrapper changed, run by run), checks every '
                'fitted curve, summarises the results with maps and community curves, compares them with the '
@@ -883,6 +983,8 @@ class QaStage(Stage):
         mc = ctx.require('app') / 'model_change.json'
         return dict(REPORT_ENV=str(ctx.require('env_report') / 'env'), RUNS_ROOT=str(ctx.require('runs')),
                     MANIFEST=str(ctx.stage_dir('runs') / 'manifest.csv'), COVERAGE_DIR=str(ctx.require('coverage')),
+                    LC_RUNS_ROOT=str(ctx.require('runs_landcover')),
+                    LC_MANIFEST=str(ctx.stage_dir('runs_landcover') / 'manifest.csv'),
                     PLACES_CSV=str(ctx.require('places') / 'places_ak.csv'),
                     DEFAULTS_CSV=str(ctx.require('defaults') / 'place_defaults.csv'),
                     BASELINE_COVERAGE=str(b) if b else '', BASELINE_LABEL=ctx.model.get('BASELINE_MODEL') or
@@ -910,6 +1012,12 @@ class QaStage(Stage):
                    f"{fit['monotonic']} of {fit['fits']}"),
              check('CI contains the fitted value', fit['ci_brackets'] == fit['fits'],
                    f"{fit['ci_brackets']} of {fit['fits']}")]
+        lc = q['science'].get('landcover')
+        if lc and lc['places']:
+            d = lc['p_max_abs_diff_mm']
+            c.append(check('precipitation curves are the same for every land cover', d is not None and d <= 0.01,
+                           f"{lc['places']} places with land-cover scenarios; largest difference in P between land "
+                           f"covers {num(d)} mm (P is forcing, so only NG may change with the cover)"))
         cmp_f = out / 'compare/compare.json'
         if cmp_f.exists():
             k = json.loads(cmp_f.read_text())
@@ -927,7 +1035,7 @@ STAGE_LIST = [
     AppStage(), InputsStage(), PlacesStage(), DefaultsStage(),
     *[ForcingStage(d) for d in WRF_CESM], DaymetForcingStage(),
     EnvStage('env_report', 'config/report_environment.lock.txt', title='Software environment (report)'),
-    DhsvmStage(), ReferenceStage(), RunsStage(), CoverageStage(), QaStage(),
+    DhsvmStage(), ReferenceStage(), RunsStage(), RunsLandcoverStage(), CoverageStage(), QaStage(),
 ]
 STAGES = {s.name: s for s in STAGE_LIST}
 for _s in STAGE_LIST:
@@ -1181,7 +1289,7 @@ def package(ctx, flow_run=None, out_dir=None, python=None):
         dest = out / 'rasdaman'
         dest.mkdir(exist_ok=True)
         cov = Path(by['coverage']['dir']) / 'out'
-        for f in (*COVERAGE_FILES, 'ngidf_places_inputs.csv'):
+        for f in (*COVERAGE_FILES, 'ngidf_places_inputs.csv', 'ngidf_places_landcover_inputs.csv'):
             shutil.copy2(cov / f, dest / f)
         for f in sorted((REPO / 'recipes').glob('*.json')):
             shutil.copy2(f, dest / f.name)
