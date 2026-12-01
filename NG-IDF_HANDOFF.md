@@ -16,7 +16,7 @@ We precompute **NG-IDF curves** (next-generation intensity-duration-frequency: r
 | What | Where |
 |---|---|
 | Curation code (all science, the pipeline, the QC package) | `github.com/ua-snap/ng-idf_curation`, branch **`main`**. New work is done on a feature branch and merged with a pull request after a flow run passes |
-| Prefect flow (thin driver) | `github.com/ua-snap/prefect`, branch **`ng-idf-pipeline`**, folder `ng_idf/` (not merged to `main` yet) |
+| Prefect flow (thin driver) | `github.com/ua-snap/prefect`, branch **`ng-idf-pipeline`**, folder `ng_idf/` (not merged to `main` yet). Served by PM2 as `snapdata` on `chinook04` from `~snapdata/prefect-ngidf` (section 6) |
 | The author's app, SNAP mirror | `github.com/ua-snap/NG_IDF` (private), tag `app-a582a5c` |
 | Data root (all inputs and outputs) | `/import/beegfs/SNAP/jdpaul3/ng-idf_curation_data/` |
 | The code each flow run uses | A fresh download of the curation repo and `rasdaman-audit`, made by the flow at the start of every run in `~/ngidf_flow_runs/ngidf_flow_run_<time>_<run name>/` of the account the flow logs in as (parameter `working_directory`). Folders older than 30 days are deleted |
@@ -45,6 +45,7 @@ We precompute **NG-IDF curves** (next-generation intensity-duration-frequency: r
   - Curation: Phase 1A is on `main`, merged from the branch `prefect-flow` (pull request #2).
   - Phase 1B (the land-cover axis, section 5) is on the feature branch `add_landcovers` until a flow run of it passes; then it is merged into `main`.
   - Prefect: `ng-idf-pipeline`, pushed. It is merged into `main` once someone other than its author has run the whole flow.
+- Serving: decided 2026-12-01 to serve the flow by PM2 as `snapdata` on chinook04 (section 6), instead of from a personal tmux session.
 - **Latest release: flow run `omega-sakurai-r`** (2026-11-24, curation commit `214e001`): all stages pass, with the known warnings in section 4 of its PDF. Package and Rasdaman delivery folder (three coverages, three recipes): `/import/beegfs/SNAP/jdpaul3/ng-idf_curation_data/packages/20261124_1405_a582a5c_omega-sakurai-r/`. Its `ngidf_places_fit` is ingested into Rasdaman and works; the other two are not ingested.
 - Previous release: the first draft (`nu5-lhun-expanse`, 2026-11-23, two coverages); its package is still in `packages/`.
 - The data root is shared with the `snap` group (set 2026-11-24): it is group-writable. Since 2026-12-01 the flow downloads its own copies of the code at the start of each run, so the old shared clone `/import/beegfs/SNAP/jdpaul3/ng-idf_curation` is no longer used.
@@ -141,72 +142,65 @@ Per place or cell: 3.4 kB (fit), 343 kB (51-point), 78 kB (annual maxima). Preci
 
 A one-page version of this section: https://claude.ai/artifact/CfjChJghKaQ3F4aRMgNwzG (ask Josh for access).
 
-## 6. How to run the pipeline from Chinook and walk away
+## 6. How to run the pipeline
 
-The flow runs on a Chinook login node inside tmux, registered with SNAP's Prefect server. Once it is started you can disconnect and close the laptop; it keeps running. You watch it at `https://prefect.earthmaps.io`.
+The flow is served by PM2 as `snapdata` on `chinook04`, the way SNAP's other flows run (decided 2026-12-01). You start runs from the Prefect web page, `https://prefect.earthmaps.io`; nothing has to stay open on your side. Details are in the prefect repo's `ng_idf/README.md`, section "Serve with PM2".
 
-### One-time setup
-
-1. **SSH key the flow can use.** The flow logs in to `chinook04` over SSH, even when it already runs there. It needs an RSA private key without a passphrase whose public key is in your `~/.ssh/authorized_keys`. (Josh's is `~/.ssh/id_rsa_new`; his `~/.ssh/id_rsa` is **not** authorized.) To check which of your keys are authorized:
-   ```
-   cat ~/.ssh/authorized_keys
-   ```
-2. **Prefect environment** matching the server (Prefect 2.14.13). The two pins are required: newer `griffe` and `pydantic` break Prefect 2.14.
-   ```
-   conda create -y -n prefect2 -c conda-forge python=3.11 prefect=2.14.13 paramiko "griffe<1.0" "pydantic<2.11"
-   ```
-3. **Prefect repo** on the `ng-idf-pipeline` branch:
-   ```
-   cd ~
-   git clone https://github.com/ua-snap/prefect.git
-   cd ~/prefect
-   git checkout ng-idf-pipeline
-   ```
-4. **Point Prefect at SNAP's server** (stored in `~/.prefect/profiles.toml`):
-   ```
-   conda activate prefect2
-   prefect config set PREFECT_API_URL=https://prefect.earthmaps.io/api
-   ```
-5. **If you are not `jdpaul3`.** The data root belongs to `jdpaul3` and is shared with the `snap` group: it is group-writable, and the pipeline keeps new files that way. Any member of `snap` (including `snapdata`) can run the flow. You need nothing set up in git: the flow downloads fresh copies of the code into your own account at the start of each run.
-   - You need your own SSH key (step 1), the `prefect2` environment (step 2), and the Prefect server setting (step 4). Set `ssh_username` and `ssh_private_key_path` to yours when you start a run.
-   - Only if the app stage reruns (a new model version): a GitHub credential that can read the private `ua-snap/NG_IDF`.
-   - Don't switch accounts while a flow run still has jobs in the Slurm queue. The flow finds its jobs with `squeue -u <account>`, so a run under another account would take the queued jobs for finished.
-
-### Each time
+### One-time setup (logged in as `snapdata` on chinook04)
 
 ```
-ssh <you>@chinook04.rcs.alaska.edu
-tmux new -s ngidf
-conda activate prefect2
-cd ~/prefect
-git pull
-export PYTHONPATH=$PWD
-python ng_idf/ngidf_pipeline.py
+pm2 --version
+conda create -y -n ngidf_prefect -c conda-forge python=3.11 prefect=2.14.13 paramiko "griffe<1.0" "pydantic<2.11"
+git clone --branch ng-idf-pipeline https://github.com/ua-snap/prefect.git ~/prefect-ngidf
+ssh -i ~/.ssh/id_rsa -o BatchMode=yes snapdata@chinook04.rcs.alaska.edu true && echo key ok
+~/miniconda3/bin/python3 --version
+sbatch --test-only --partition=t2small --qos=tier2 --wrap=true
+pm2 start ~/prefect-ngidf/ng_idf/pm2.config.js
+pm2 save
+pm2 logs ngidf_pipeline --lines 20
 ```
 
-When it says the flow `ng-idf-pipeline` is being served, start a run from the Prefect web page: **Deployments → ng-idf-pipeline → Run → Custom run**. Name the run (the name appears on the PDF cover) and set:
+What to look for:
+- **The environment:** `ngidf_prefect` matches the server (Prefect 2.14.13). The two pins are required. It is separate from the environment SNAP's other flows use.
+- **The clone:** `~/prefect-ngidf` is on the flow's branch, apart from the clone the other flows serve from.
+- **The `ssh` line** must print `key ok`: the flow logs in to chinook04 as `snapdata` with that key.
+- **The checks before `pm2 start`:** Python must be 3.9 or later, and `sbatch --test-only` (which submits nothing) must accept the partition.
+- **`pm2 save`** restarts the process after a reboot.
+- **`pm2 logs`** should say the flow `ng-idf-pipeline` is being served.
+- **Only one process may serve the deployment.** Stop any serve process running in someone's tmux first.
+
+The data root belongs to `jdpaul3` and is shared with the `snap` group, which `snapdata` is in. It is group-writable, and the pipeline keeps new files that way. No git settings are needed: every flow run downloads fresh copies of the code into `snapdata`'s home (`~/ngidf_flow_runs/`).
+
+Later, only if the app stage reruns (a new model version), `snapdata` needs a GitHub credential that can read the private `ua-snap/NG_IDF`.
+
+### Each run
+
+On the web page, go to **Deployments → ng-idf-pipeline → Run → Custom run**. Name the run (the name appears on the PDF cover) and set:
 
 | Parameter | Value |
 |---|---|
 | `branch_name` | `main` (the default), or a feature branch to test it, such as `add_landcovers`. It names a branch of the **curation** repo, not the prefect repo |
-| `ssh_username` | your Chinook user |
-| `ssh_private_key_path` | your key from step 1, as a full path |
 
-Leave the others at their defaults unless you need them (see the table in `ng_idf/README.md`). Or start it from a second tmux window (Ctrl-b, then c):
+The SSH account and key default to `snapdata` and `/home/snapdata/.ssh/id_rsa`. Leave the other parameters at their defaults unless you need them (see the table in `ng_idf/README.md`). From any shell with Prefect 2.14 pointed at the server:
 ```
-conda activate prefect2
-prefect deployment run 'ng-idf-pipeline/ng-idf-pipeline' --param branch_name=main --param ssh_private_key_path=/home/<you>/.ssh/<key>
+prefect deployment run 'ng-idf-pipeline/ng-idf-pipeline' --param branch_name=main
 ```
 
-Then **detach with Ctrl-b, then d**, log out, and close the laptop.
+Don't switch the SSH account while a flow run still has jobs in the Slurm queue. The flow finds its jobs with `squeue -u <account>`, so a run under another account would take the queued jobs for finished.
 
-### Coming back
+### When the flow's code changes
 
+After a push to the prefect repo's `ng-idf-pipeline` branch, as `snapdata`:
 ```
-ssh <you>@chinook04.rcs.alaska.edu
-tmux attach -t ngidf
+cd ~/prefect-ngidf
+git pull
+pm2 restart ngidf_pipeline
 ```
-The tmux session exists on `chinook04` only, so log in to that node by name. Stop serving with Ctrl-c when you are done.
+Restart only when no flow run is in progress. A restart stops a running flow; its Slurm jobs keep going, and a new run with the same parameters picks them up. Changes to the curation repo need no restart.
+
+### Checking on it
+
+As `snapdata`: `pm2 list` and `pm2 logs ngidf_pipeline`. The flow runs and their artifacts are on the web page.
 
 ### What a run does and how long it takes
 
@@ -216,10 +210,11 @@ The flow downloads fresh copies of the curation repo and `rasdaman-audit`, plans
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `ModuleNotFoundError: No module named 'utils'` | `PYTHONPATH` set on its own line without `export` | `export PYTHONPATH=$HOME/prefect` before `python` |
-| `422 Unprocessable Entity ... 'labels' ... extra fields not permitted` | Prefect 3 client talking to the Prefect 2.14 server | Use the `prefect2` environment |
+| Runs stay "Late" or "Scheduled" on the web page | The PM2 process is down | As `snapdata`: `pm2 logs ngidf_pipeline`, then `pm2 restart ngidf_pipeline` |
+| `ModuleNotFoundError: No module named 'utils'` (serving by hand) | `PYTHONPATH` not exported | `export PYTHONPATH=<the prefect clone>` before `python` (`pm2.config.js` sets it) |
+| `422 Unprocessable Entity ... 'labels' ... extra fields not permitted` | Prefect 3 client talking to the Prefect 2.14 server | Use the `ngidf_prefect` environment (Prefect 2.14.13) |
 | `No module named 'griffe.dataclasses'` | `griffe` 1.0 or later with Prefect 2.14 | Install `"griffe<1.0"` and `"pydantic<2.11"` |
-| Run stops making progress after the laptop sleeps | The flow ran on the laptop | Run it from Chinook in tmux, as above |
+| Run stops making progress after the laptop sleeps | The flow was served from a laptop | Serve it with PM2 on chinook04, as above |
 | Flow run failed with "Gave up after 15 failed Slurm queue checks in a row" | Slurm's controller or the SSH connection stopped answering for about 30 minutes (15 checks, `max_queue_failures`, at the 120 s `poll_seconds`) | The jobs were not cancelled. Start a new run with the same parameters: it waits for the jobs already submitted instead of submitting new ones, and reuses everything finished |
 | A stage's Slurm jobs finished but the flow never moved on | The flow lost its connection and kept waiting (before the flow gave up on failed queue checks) | Cancel the flow run and start a new one with the same parameters. It reuses everything finished and picks up the jobs already submitted; nothing is lost |
 
@@ -256,6 +251,7 @@ A flow run uses the text only after it is committed and pushed.
 - Reference outputs from his app: once they arrive, the reference stage compares them value by value (only that stage reruns).
 
 **Ours**
+- Set up PM2 as `snapdata` on chinook04 (section 6, one-time setup), and stop any serve process in a personal tmux.
 - Ingest the three coverages of the next release into SNAP's Rasdaman server (separate step on that server), with the recipes in its `rasdaman/` folder. The `ngidf_places_fit` ingested from `omega-sakurai-r` has the old shape (no land-cover axis), so it is replaced.
 - SNAP API endpoint for NG-IDF: read `ngidf_places_fit`, compute depth and CI with the formulas and k table in its metadata, and serve JSON for the web page's plotly charts and a CSV download (section 5).
 - Phase 1B: the plumbing is done (2026-11-30): the `land_cover` axis, the `runs_landcover` stage and a stand-in LAI and height rule, tested at the 5 reference places. When H. Yan answers: put his rule in `ngidf/landcover.py` (`scenario_values`, `plausible`), set `SCOPE = 'all'` and run the flow.
