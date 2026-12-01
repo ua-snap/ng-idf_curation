@@ -19,13 +19,13 @@ We precompute **NG-IDF curves** (next-generation intensity-duration-frequency: r
 | Prefect flow (thin driver) | `github.com/ua-snap/prefect`, branch **`ng-idf-pipeline`**, folder `ng_idf/` (not merged to `main` yet) |
 | The author's app, SNAP mirror | `github.com/ua-snap/NG_IDF` (private), tag `app-a582a5c` |
 | Data root (all inputs and outputs) | `/import/beegfs/SNAP/jdpaul3/ng-idf_curation_data/` |
-| The flow's clone of the curation repo | `/import/beegfs/SNAP/jdpaul3/ng-idf_curation` (belongs to the flow; don't edit it) |
+| The code each flow run uses | A fresh download of the curation repo and `rasdaman-audit`, made by the flow at the start of every run in `~/ngidf_flow_runs/ngidf_flow_run_<time>_<run name>/` of the account the flow logs in as (parameter `working_directory`). Folders older than 30 days are deleted |
 | Results of each flow run | `$DATA_ROOT/packages/<time>_<model>_<flow run>/`: the QC package (PDF and HTML) and `rasdaman/` (coverage files, inputs table, `wcst_import` recipes) |
 | Stage outputs | `$DATA_ROOT/stages/<stage>/<fingerprint>/` |
 | Prefect server | `https://prefect.earthmaps.io` (SNAP's production server, Prefect 2.14.13) |
 | Raw forcing archive (read-only, 86 TB) | `/import/beegfs/CMIP6/arctic-cmip6/NG-IDL-Full-Forcing/whole_AK_forcing/` |
 | The author's own forcing files (read-only; our validation reference) | `/import/beegfs/CMIP6/arctic-cmip6/NG-IDL/` |
-| Rasdaman metadata check | clone of `github.com/ua-snap/rasdaman-audit` at `/import/home/jdpaul3/rasdaman-audit` (set in `config/paths.env`) |
+| Rasdaman metadata check | `github.com/ua-snap/rasdaman-audit`. The flow downloads it with the curation repo; manual runs use the clone set in `config/paths.env` |
 | Earlier batch work by B. Torgerson | `/beegfs/SNAP/rltorgerson/Oct-NG-IDF/` (`HANDOFF_2026-11-16.md`); forcing extraction ideas reused, fitting not used |
 
 ## 3. Work so far (2026-11-16 to 2026-11-24)
@@ -47,7 +47,7 @@ We precompute **NG-IDF curves** (next-generation intensity-duration-frequency: r
   - Prefect: `ng-idf-pipeline`, pushed. It is merged into `main` once someone other than its author has run the whole flow.
 - **Latest release: flow run `omega-sakurai-r`** (2026-11-24, curation commit `214e001`): all stages pass, with the known warnings in section 4 of its PDF. Package and Rasdaman delivery folder (three coverages, three recipes): `/import/beegfs/SNAP/jdpaul3/ng-idf_curation_data/packages/20261124_1405_a582a5c_omega-sakurai-r/`. Its `ngidf_places_fit` is ingested into Rasdaman and works; the other two are not ingested.
 - Previous release: the first draft (`nu5-lhun-expanse`, 2026-11-23, two coverages); its package is still in `packages/`.
-- The data root, the flow's clone and `rasdaman-audit` are shared with the group (set 2026-11-24): group-writable, except `rasdaman-audit`, which is group-readable only.
+- The data root is shared with the `snap` group (set 2026-11-24): it is group-writable. Since 2026-12-01 the flow downloads its own copies of the code at the start of each run, so the old shared clone `/import/beegfs/SNAP/jdpaul3/ng-idf_curation` is no longer used.
 - All results are **provisional** until H. Yan's soil-temperature DHSVM is out and run.
 - The follow-up email to H. Yan was sent on 2026-11-24 (it includes a request for reference runs from his app at 5 points). Waiting for his reply.
 
@@ -167,15 +167,10 @@ The flow runs on a Chinook login node inside tmux, registered with SNAP's Prefec
    conda activate prefect2
    prefect config set PREFECT_API_URL=https://prefect.earthmaps.io/api
    ```
-5. **If you are not `jdpaul3`: commands to run once in your own account.** The data root and the flow's clone belong to `jdpaul3` and are shared with your group (group-writable; the pipeline keeps new files that way). Two things still have to be set on your side:
-   ```
-   git config --global --add safe.directory /import/beegfs/SNAP/jdpaul3/ng-idf_curation
-   git config --global --add safe.directory /import/home/jdpaul3/rasdaman-audit
-   ```
-   - **Why the first:** the flow updates its clone of the curation repo with git at the start of every run. Git refuses to work in a repository owned by another user ("detected dubious ownership") unless you mark it as safe, so the flow would stop at its first step.
-   - **Why the second:** the coverage stage reads the version (git commit) of the Rasdaman metadata check from that clone and makes it part of the stage's fingerprint. If git refuses, the version reads as "missing", the fingerprint changes, and the coverage stage reruns under your account even though nothing changed.
-   - Also needed: your own SSH key (step 1), the `prefect2` environment (step 2), and the Prefect server setting (step 4). Set `ssh_username` and `ssh_private_key_path` to yours when you start a run.
+5. **If you are not `jdpaul3`.** The data root belongs to `jdpaul3` and is shared with the `snap` group: it is group-writable, and the pipeline keeps new files that way. Any member of `snap` (including `snapdata`) can run the flow. You need nothing set up in git: the flow downloads fresh copies of the code into your own account at the start of each run.
+   - You need your own SSH key (step 1), the `prefect2` environment (step 2), and the Prefect server setting (step 4). Set `ssh_username` and `ssh_private_key_path` to yours when you start a run.
    - Only if the app stage reruns (a new model version): a GitHub credential that can read the private `ua-snap/NG_IDF`.
+   - Don't switch accounts while a flow run still has jobs in the Slurm queue. The flow finds its jobs with `squeue -u <account>`, so a run under another account would take the queued jobs for finished.
 
 ### Each time
 
@@ -215,7 +210,7 @@ The tmux session exists on `chinook04` only, so log in to that node by name. Sto
 
 ### What a run does and how long it takes
 
-The flow clones or updates the curation repo, plans which stages need to run, submits them to Slurm, waits, checks each stage's results, and finally builds the QC package. Unchanged stages are reused in seconds. A full rerun of the ~6,700 model runs takes about an hour on 8 nodes when the queue is quiet. The land-cover scenario runs (`runs_landcover`) take about 20 minutes for the 5 reference places (540 runs on one node); for all places (~60,000 runs) they would take about 550 CPU-hours, split into array tasks of 800 runs. Places, coverage and QA take a few minutes each. Results land in `$DATA_ROOT/packages/<time>_a582a5c_<run name>/`.
+The flow downloads fresh copies of the curation repo and `rasdaman-audit`, plans which stages need to run, submits them to Slurm, waits, checks each stage's results, and finally builds the QC package. Unchanged stages are reused in seconds. A full rerun of the ~6,700 model runs takes about an hour on 8 nodes when the queue is quiet. The land-cover scenario runs (`runs_landcover`) take about 20 minutes for the 5 reference places (540 runs on one node); for all places (~60,000 runs) they would take about 550 CPU-hours, split into array tasks of 800 runs. Places, coverage and QA take a few minutes each. Results land in `$DATA_ROOT/packages/<time>_a582a5c_<run name>/`.
 
 ### Problems we hit, and the fixes
 
@@ -227,7 +222,6 @@ The flow clones or updates the curation repo, plans which stages need to run, su
 | Run stops making progress after the laptop sleeps | The flow ran on the laptop | Run it from Chinook in tmux, as above |
 | Flow run failed with "Gave up after 15 failed Slurm queue checks in a row" | Slurm's controller or the SSH connection stopped answering for about 30 minutes (15 checks, `max_queue_failures`, at the 120 s `poll_seconds`) | The jobs were not cancelled. Start a new run with the same parameters: it waits for the jobs already submitted instead of submitting new ones, and reuses everything finished |
 | A stage's Slurm jobs finished but the flow never moved on | The flow lost its connection and kept waiting (before the flow gave up on failed queue checks) | Cancel the flow run and start a new one with the same parameters. It reuses everything finished and picks up the jobs already submitted; nothing is lost |
-| `the clone has local edits` | Someone edited the flow's clone | Commit or discard the edits in `/import/beegfs/SNAP/jdpaul3/ng-idf_curation` |
 
 ## 7. The QC package (PDF)
 
