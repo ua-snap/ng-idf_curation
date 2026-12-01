@@ -15,8 +15,8 @@ We precompute **NG-IDF curves** (next-generation intensity-duration-frequency: r
 
 | What | Where |
 |---|---|
-| Curation code (all science, the pipeline, the QC package) | `github.com/ua-snap/ng-idf_curation`, branch **`prefect-flow`** (not merged to `main` yet) |
-| Prefect flow (thin driver) | `github.com/ua-snap/prefect`, branch **`ng-idf-pipeline`**, folder `ng_idf/` |
+| Curation code (all science, the pipeline, the QC package) | `github.com/ua-snap/ng-idf_curation`, branch **`main`**. New work is done on a feature branch and merged with a pull request after a flow run passes |
+| Prefect flow (thin driver) | `github.com/ua-snap/prefect`, branch **`ng-idf-pipeline`**, folder `ng_idf/` (not merged to `main` yet) |
 | The author's app, SNAP mirror | `github.com/ua-snap/NG_IDF` (private), tag `app-a582a5c` |
 | Data root (all inputs and outputs) | `/import/beegfs/SNAP/jdpaul3/ng-idf_curation_data/` |
 | The flow's clone of the curation repo | `/import/beegfs/SNAP/jdpaul3/ng-idf_curation` (belongs to the flow; don't edit it) |
@@ -41,8 +41,11 @@ We precompute **NG-IDF curves** (next-generation intensity-duration-frequency: r
 
 ## 4. State right now
 
-- Code: curation `prefect-flow` at `b6613e8`; prefect `ng-idf-pipeline` at `a371f2c`. Both pushed.
-- **Latest release: flow run `omega-sakurai-r`** (2026-11-24, curation commit `214e001`): all stages pass, with the known warnings in section 4 of its PDF. Package and Rasdaman delivery folder (three coverages, three recipes): `/import/beegfs/SNAP/jdpaul3/ng-idf_curation_data/packages/20261124_1405_a582a5c_omega-sakurai-r/`. Not yet ingested into Rasdaman.
+- Code:
+  - Curation: Phase 1A is on `main`, merged from the branch `prefect-flow` (pull request #2).
+  - Phase 1B (the land-cover axis, section 5) is on the feature branch `add_landcovers` until a flow run of it passes; then it is merged into `main`.
+  - Prefect: `ng-idf-pipeline`, pushed. It is merged into `main` once someone other than its author has run the whole flow.
+- **Latest release: flow run `omega-sakurai-r`** (2026-11-24, curation commit `214e001`): all stages pass, with the known warnings in section 4 of its PDF. Package and Rasdaman delivery folder (three coverages, three recipes): `/import/beegfs/SNAP/jdpaul3/ng-idf_curation_data/packages/20261124_1405_a582a5c_omega-sakurai-r/`. Its `ngidf_places_fit` is ingested into Rasdaman and works; the other two are not ingested.
 - Previous release: the first draft (`nu5-lhun-expanse`, 2026-11-23, two coverages); its package is still in `packages/`.
 - The data root, the flow's clone and `rasdaman-audit` are shared with the group (set 2026-11-24): group-writable, except `rasdaman-audit`, which is group-readable only.
 - All results are **provisional** until H. Yan's soil-temperature DHSVM is out and run.
@@ -190,14 +193,14 @@ When it says the flow `ng-idf-pipeline` is being served, start a run from the Pr
 
 | Parameter | Value |
 |---|---|
-| `branch_name` | `prefect-flow` (a branch of the **curation** repo, not the prefect repo) |
+| `branch_name` | `main` (the default), or a feature branch to test it, such as `add_landcovers`. It names a branch of the **curation** repo, not the prefect repo |
 | `ssh_username` | your Chinook user |
 | `ssh_private_key_path` | your key from step 1, as a full path |
 
 Leave the others at their defaults unless you need them (see the table in `ng_idf/README.md`). Or start it from a second tmux window (Ctrl-b, then c):
 ```
 conda activate prefect2
-prefect deployment run 'ng-idf-pipeline/ng-idf-pipeline' --param branch_name=prefect-flow --param ssh_private_key_path=/home/<you>/.ssh/<key>
+prefect deployment run 'ng-idf-pipeline/ng-idf-pipeline' --param branch_name=main --param ssh_private_key_path=/home/<you>/.ssh/<key>
 ```
 
 Then **detach with Ctrl-b, then d**, log out, and close the laptop.
@@ -259,10 +262,9 @@ A flow run uses the text only after it is committed and pushed.
 - Reference outputs from his app: once they arrive, the reference stage compares them value by value (only that stage reruns).
 
 **Ours**
-- Ingest the three coverages of `omega-sakurai-r` into SNAP's Rasdaman server (separate step on that server), with the recipes in its `rasdaman/` folder.
+- Ingest the three coverages of the next release into SNAP's Rasdaman server (separate step on that server), with the recipes in its `rasdaman/` folder. The `ngidf_places_fit` ingested from `omega-sakurai-r` has the old shape (no land-cover axis), so it is replaced.
 - SNAP API endpoint for NG-IDF: read `ngidf_places_fit`, compute depth and CI with the formulas and k table in its metadata, and serve JSON for the web page's plotly charts and a CSV download (section 5).
 - Phase 1B: the plumbing is done (2026-11-30): the `land_cover` axis, the `runs_landcover` stage and a stand-in LAI and height rule, tested at the 5 reference places. When H. Yan answers: put his rule in `ngidf/landcover.py` (`scenario_values`, `plausible`), set `SCOPE = 'all'` and run the flow.
-- Re-ingest the coverages from the next release: their shape changed (land-cover axis).
 - Optional: count rain-bucket reset hours affected in our cells (Slurm job, about 76 GB of reads), if H. Yan asks how often it happens.
-- Merge `prefect-flow` and `ng-idf-pipeline` into `main` once the first draft is accepted.
+- Merge `add_landcovers` into the curation repo's `main` once its flow run passes. Merge `ng-idf-pipeline` into the prefect repo's `main` once someone other than its author has run the whole flow.
 - Open questions: running the land around each town (zones), forest damping of snowmelt at Juneau, anchoring to an observed baseline (delta method), Phase 2 wall-to-wall design (1 km; compute is about 18 M DHSVM runs for 2A).
