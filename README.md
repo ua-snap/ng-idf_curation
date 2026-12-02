@@ -195,19 +195,16 @@ can be overridden with `--model-version` and `--data-root` (or `MODEL_VERSION` /
 
 In production the pipeline is run by the Prefect flow (`ua-snap/prefect`, branch `ng-idf-pipeline`,
 `ng_idf/`). The Prefect server only records deployments, runs and artifacts; the flow itself runs inside the
-process that **serves** it, so that process must be up whenever you start a run. It runs in a tmux session on
-`chinook04` as `jdpaul3`, which keeps it going after you log out and close the laptop. Each flow run downloads
-fresh copies of this repo (the branch you name) and of `rasdaman-audit`, so nobody needs any git settings. The
-flow's own README (`ng_idf/README.md` in the prefect repo) lists every parameter and artifact.
+process that **serves** it, so that process must be up whenever you start a run. It is recommended that the flow 
+is started in a tmux or screen session on Chinook, which keeps it going if SSH connection is dropped.
+Each flow run downloads fresh copies of this repo (the branch you name) and of `rasdaman-audit`. 
+The flow's own README (`ng_idf/README.md` in the prefect repo) lists every parameter and artifact.
 
 ### One-time setup
 
 1. **An SSH key the flow can use.** The flow logs in to `chinook04` over SSH, even though it already runs
-   there. It needs an RSA private key without a passphrase whose public key is in your
-   `~/.ssh/authorized_keys`. For `jdpaul3` that is `~/.ssh/id_rsa_new` (the flow's default); `~/.ssh/id_rsa` on
-   that account is **not** authorized.
-2. **A Prefect environment** matching the server (Prefect 2.14.13). The two pins are required: newer `griffe`
-   and `pydantic` break Prefect 2.14.
+   there. It needs an RSA private key without a passphrase whose public key is in your `~/.ssh/authorized_keys`.
+2. **A Prefect environment** matching the server (2.14.13). Two pins are required, since newer `griffe` and `pydantic` break Prefect 2.14:
    ```
    conda create -y -n prefect2 -c conda-forge python=3.11 prefect=2.14.13 paramiko "griffe<1.0" "pydantic<2.11"
    ```
@@ -228,7 +225,7 @@ the `app` stage reruns (a new model version) do you also need a GitHub credentia
 ### Start serving
 
 ```
-ssh jdpaul3@chinook04.rcs.alaska.edu
+ssh <username>@chinook04.rcs.alaska.edu
 tmux new -s ngidf
 conda activate prefect2
 cd ~/prefect
@@ -237,8 +234,6 @@ export PYTHONPATH=$PWD
 python ng_idf/ngidf_pipeline.py
 ```
 
-When it says the flow `ng-idf-pipeline` is being served, **detach with Ctrl-b, then d**, log out, and close the
-laptop. Only one process may serve the deployment at a time.
 
 ### Each run
 
