@@ -7,7 +7,7 @@ metadata, then draws the curve and its CI the way the SNAP API would compute the
     python -I scripts/reports/coverage_fit_figure.py <ngidf_places_fit.nc> <out.png> [--place AK124]
         [--land-cover evergreen] [--dataset Daymet_historical] [--variable W_veg] [--duration 24]
 
-Without --land-cover, the place's own land cover (the file's current_land_cover attribute).
+Without --land-cover, the place's default land cover (the file's current_land_cover attribute).
 """
 import argparse
 import ast
@@ -31,7 +31,7 @@ def main():
     ap.add_argument('out_png')
     ap.add_argument('--place', default='AK124')
     ap.add_argument('--place-name', default='Fairbanks')
-    ap.add_argument('--land-cover', help="land cover key (default: the place's own)")
+    ap.add_argument('--land-cover', help="land cover key (default: the place's default land cover)")
     ap.add_argument('--dataset', default='Daymet_historical')
     ap.add_argument('--variable', default='W_veg')
     ap.add_argument('--duration', default=24, type=int)

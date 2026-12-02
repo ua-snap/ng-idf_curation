@@ -788,7 +788,7 @@ class RunsLandcoverStage(RunsStage):
                                         self.scope(defaults))
 
     def manifest_rows(self, ctx):
-        base = super().manifest_rows(ctx)       # one row per place and dataset, with the place's own inputs
+        base = super().manifest_rows(ctx)       # one row per place and dataset, with the place's default inputs
         t = self.table(ctx)
         t = t[t.run][['id', 'land_cover_index', 'land_cover', 'cover_code', 'lai', 'height_m', 'source']]
         m = (base.drop(columns=['cover', 'lai', 'height', 'defaults_source'])
@@ -900,7 +900,7 @@ class CoverageStage(Stage):
 
     explain = ('Collects all runs into the three place-indexed netCDF files the data API will serve: the curves, the '
                'annual maxima behind them, and the Gumbel fit behind each curve (with the formulas to rebuild the '
-               'curves from it), each with a land-cover axis: the place\'s own cover and the other Point Mode '
+               'curves from it), each with a land-cover axis: the place\'s default land cover and the other Point Mode '
                'covers. The method, versions and nodata places are written into the file metadata.')
 
     def inputs(self, ctx):
