@@ -247,29 +247,10 @@ name goes on the PDF cover and into the package folder name) and set:
 | `retry_failed` | Optional: run failed stages again (the failed attempt is moved aside, not deleted) |
 
 The SSH account and key default to `jdpaul3` and `/home/jdpaul3/.ssh/id_rsa_new`. Leave the other parameters at
-their defaults unless you need them. Or start a run from a second tmux window (Ctrl-b, then c):
-
-```
-conda activate prefect2
-prefect deployment run 'ng-idf-pipeline/ng-idf-pipeline' --param branch_name=main
-```
+their defaults unless you need them. 
 
 Don't switch the SSH account while a flow run still has jobs in the Slurm queue: the flow finds its jobs with
 `squeue -u <account>`, so a run under another account would take the queued jobs for finished.
-
-### Coming back, and when the flow's code changes
-
-```
-ssh jdpaul3@chinook04.rcs.alaska.edu
-tmux attach -t ngidf
-```
-
-The tmux session exists on `chinook04` only, so log in to that node by name.
-
-After a push to the prefect repo's `ng-idf-pipeline` branch: Ctrl-c in the tmux session, then `git pull` and
-`python ng_idf/ngidf_pipeline.py` again. Do this only when no flow run is in progress. Stopping the serve process
-stops a running flow; its Slurm jobs keep going, and a new run with the same parameters picks them up. Changes to
-this repo need no restart, because every flow run downloads fresh code.
 
 ### What a run does and how long it takes
 
@@ -356,7 +337,11 @@ result of the app's method, run once per release. Three coverages, all indexed b
 | `ngidf_places_fit_all_landcover` | Flow run `theta-adib-y`, 2026-12-01 | `location × land_cover × dataset × variable × duration` (the current layout) |
 | `ngidf_places_fit` | Flow run `omega-sakurai-r`, 2026-11-24 | `location × dataset × variable × duration` (before the land-cover axis): each place at its default land cover |
 
-The other two coverages are delivered with every run but not ingested. How to request and use the coverages,
+The other two coverages are delivered with every run but not ingested. These are used for testing to ensure that 
+the lightweight storage of Gumbel parameters and k-tables in the "fit" coverages match the heavier weight storage of all CI values in the
+other coverages (see below).
+
+How to request and use the coverages,
 with a tested Python example, is in [docs/using_the_coverages.md](docs/using_the_coverages.md); a report read
 straight from the server is [docs/reports/ngidf_coverage_report.md](docs/reports/ngidf_coverage_report.md).
 
@@ -397,7 +382,7 @@ entry are in `ngidf_places_landcover_inputs.csv`. (A per-place lookup in the met
 Phase 2 will need its own design.)
 
 **Provisional, and only 5 places so far.** H. Yan hasn't yet said which LAI and canopy height go with
-a changed cover. Until then the other covers use a stand-in ([`ngidf/landcover.py`](ngidf/landcover.py)): the
+an alternate cover. Until then the other covers use a stand-in ([`ngidf/landcover.py`](ngidf/landcover.py)): the
 median LAI and height of that class in H. Yan's Interior table, LAI and height 0 for Open, and the Grass
 values for Moss, which runs as DHSVM class 6 as the app's Moss card does. The live app keeps the cell's own LAI
 and height when you pick another cover, which can't serve here: half the places are Open (LAI 0, height 0).
@@ -435,7 +420,7 @@ the same way the SNAP API computes it._
 Global metadata in every coverage also carries the method statement, the batch adaptations, provenance (app
 commit, curation commit, place list) and the list of nodata places with the reason for each.
 
-### Later phases (to be decided)
+### Later phases (TBD)
 
 | Phase | What | Fit coverage dimensions |
 |---|---|---|
