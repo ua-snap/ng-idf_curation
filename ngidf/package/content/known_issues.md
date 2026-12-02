@@ -95,6 +95,29 @@ Each issue says what it is, how it affects the results, and what is open or plan
 
 **Detected by.** None.
 
+## Land-cover scenarios: provisional LAI and canopy height
+
+**What it is.** The coverages have a `land_cover` axis with the ten land covers of the app's Point Mode, so that a curve can be shown for a place as it is and as it would be with another cover (after a fire, clearing or development). Each place's own cover is its usual run, with its own LAI and canopy height. The other covers are the same place run again with that cover. The author has not yet said which LAI and canopy height go with a changed cover. Until he does, they are a stand-in:
+
+| Cover | LAI and canopy height |
+|---|---|
+| Open | 0 and 0 m, as the app sets them |
+| Evergreen, deciduous, mixed, crop, grass, shrub, pasture, wetland | The median over the cells of that class in the author's Interior table (`gridcell_current_lulc.csv`) |
+| Moss | Run as DHSVM class 6 (grass), the code the app's Moss card sends, with the grass medians: the table has no moss cells |
+
+The live app keeps a cell's own LAI and height when the user picks another cover (Open sets both to 0). That can't serve here: about half the places are Open, with LAI 0 and height 0, so a changed forest cover would have no leaves and no height. The stand-in values are in the check results below and in `ngidf_places_landcover_inputs.csv`. Every land cover counts as plausible at every place for now.
+
+**Impact.**
+- **Precipitation curves:** none. They don't depend on land cover; a QA check confirms that they are the same for every cover.
+- **NG curves of the changed covers:** provisional, and they will change with the author's rule. The curves of each place's own cover are not affected.
+- **Scope:** the other covers are run only for the places named in the `runs_landcover` checks (a test of the land-cover axis). For the other places, only their own cover has values.
+
+**Planned.** Replace the stand-in with the author's rule for LAI and canopy height, and his view of which covers are plausible where. Then run the other covers at every place.
+
+**Detected by.**
+- `runs_landcover` / `LAI and canopy height of the changed covers`
+- `qa` / `precipitation curves are the same for every land cover`
+
 ## The author's WRF/CESM rain on bucket-reset hours
 
 **What it is.** WRF stores accumulated rain and empties its 100 mm "bucket" when it fills, counting each reset in `I_RAINC` and `I_RAINNC`.
@@ -109,7 +132,9 @@ Each issue says what it is, how it affects the results, and what is open or plan
 - The cell in the example is not one of our places' cells. None of the 49 cells we share with his files has such an hour in any of the 11 datasets.
 - The number of affected hours across all our 546 cells has not been counted.
 
-**Planned.** Report the bug to the author. Count the affected hours in our cells.
+**Update (H. Yan, 30 Nov 2026).** The author confirmed the problem. In these WRF files the bucket is checked only every 6 hours (00, 06, 12 and 18 UTC), so between checks the accumulated rain can pass 100 mm and a check can count more than one reset. His updated scripts now use the same formula as ours. Once he regenerates his station files, his app's rain and curves will agree with ours on these hours.
+
+**Planned.** Compare our forcing with his regenerated station files when he shares them.
 
 **Detected by.** `forcing_<dataset>` / `P matches the author to the printed precision`, for each of the 11 WRF/CESM datasets. Hours where the author's file has 0 and ours has 50 mm or more are counted separately (`P_known_bucket_reset`), and they turn the check into a warning with an explanation. Only cells shared with the author's files are checked.
 
@@ -143,7 +168,7 @@ Each issue says what it is, how it affects the results, and what is open or plan
 
 ## Coverage delivered for Rasdaman, not yet ingested
 
-**What it is.** Each run delivers the coverage ready for SNAP's Rasdaman server, in a `rasdaman/` folder next to this document: the three coverage files (`ngidf_places.nc`, `ngidf_places_am.nc`, `ngidf_places_fit.nc`), the per-place inputs table (`ngidf_places_inputs.csv`) and the three `wcst_import` recipes that load them. Loading them into the server (ingestion) is a separate step on that server; the pipeline does not do it. Before delivery, the coverage stage runs SNAP's Rasdaman metadata check (`rasdaman_metadata_check.py` from `ua-snap/rasdaman-audit`) on all three files. It looks for the word "into" in the metadata, which makes Rasdaman return empty responses for encoded requests.
+**What it is.** Each run delivers the coverage ready for SNAP's Rasdaman server, in a `rasdaman/` folder next to this document: the three coverage files (`ngidf_places.nc`, `ngidf_places_am.nc`, `ngidf_places_fit.nc`), the per-place inputs table (`ngidf_places_inputs.csv`), the inputs of each land-cover entry (`ngidf_places_landcover_inputs.csv`) and the three `wcst_import` recipes that load them. All three coverages have a `land_cover` axis after `location`; the attribute `current_land_cover` gives each place's own cover. Coverages ingested from releases made before this axis existed have a different shape and must be ingested again. Loading them into the server (ingestion) is a separate step on that server; the pipeline does not do it. Before delivery, the coverage stage runs SNAP's Rasdaman metadata check (`rasdaman_metadata_check.py` from `ua-snap/rasdaman-audit`) on all three files. It looks for the word "into" in the metadata, which makes Rasdaman return empty responses for encoded requests.
 
 **Impact.** None on the values. The data API serves these curves only once the coverage is ingested.
 

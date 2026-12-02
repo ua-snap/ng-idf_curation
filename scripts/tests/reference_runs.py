@@ -5,7 +5,7 @@ For each place and dataset, run ngidf/run_point.py with
   * the defaults of his table (static/gridcell_current_lulc.csv) at the place's 1 km cell, with the
     app's rules (missing LAI or height -> open; open -> LAI = height = 0),
 so only our batch wrapper and our DHSVM build differ from his app. If he has sent output from his app
-for these points (PLAN.md Appendix E/F), it is compared value by value:
+for these points (requested from him on 2026-11-24), it is compared value by value:
 
   <hy_reference>/<place_id>/<dataset>/IDF_<dur>_P and IDF_<dur>_W_veg   (rows: magnitude, CI low, CI high)
 

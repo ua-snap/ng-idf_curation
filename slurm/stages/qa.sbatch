@@ -12,6 +12,7 @@ REPO=$(sed -n 's/^REPO=//p' "$1" | tr -d "'"); source "$REPO/config/env.sh" "$1"
 export MPLCONFIGDIR=$STAGE_DIR/.mpl
 py="$REPORT_ENV/bin/python -I"
 $py "$REPO/ngidf/qa/run_qa.py" --runs-root "$RUNS_ROOT" --manifest "$MANIFEST" --coverage-dir "$COVERAGE_DIR" \
+    --landcover-runs-root "$LC_RUNS_ROOT" --landcover-manifest "$LC_MANIFEST" \
     --places "$PLACES_CSV" --defaults "$DEFAULTS_CSV" --out-dir "$OUT"
 cmp_args=()
 if [[ -n $BASELINE_COVERAGE ]]; then

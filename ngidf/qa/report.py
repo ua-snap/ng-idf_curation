@@ -226,6 +226,13 @@ def build(a):
         if runs.get('tables', {}).get('failures'):
             H.append('<h3>Runs where DHSVM stopped</h3><p>The app stops the same way for these inputs; the '
                      'entries are nodata in the coverage.</p>' + tbl(runs['tables']['failures']))
+    lcr = reps.get('runs_landcover', {})
+    if lcr:
+        H.append('<h3>Land-cover scenario runs</h3><p>The same places run again with each other land cover of the '
+                 'app\'s Point Mode. The LAI and canopy height of a changed cover are a provisional stand-in until '
+                 'the author gives his rule.</p>' + checks_tbl(lcr))
+        H.append(tbl(lcr.get('tables', {}).get('stand_in_inputs')))
+        H.append(tbl(lcr.get('tables', {}).get('status')))
     f = qa['fits']
     H.append('<h3>Checks on every fitted curve</h3>' + tbl([
         dict(check='fitted curves (place x dataset x window x variable x duration)', value=f.get('fits')),
@@ -241,6 +248,10 @@ def build(a):
     H.append('<h3>NG / precipitation by land cover (100-year 24-hour, WRF historical)</h3>' + tbl(sci['ng_over_p_by_cover']))
     if sci.get('mechanism_24h'):
         H.append('<h3>What produced the 24-hour NG annual maxima</h3>' + tbl(sci['mechanism_24h']))
+    if (sci.get('landcover') or {}).get('rows'):
+        H.append('<h3>Land-cover scenarios: 100-year 24-hour NG (mm) by land cover</h3><p class="small">Provisional '
+                 'LAI and canopy height for the changed covers. Precipitation is the same for every cover (largest '
+                 f"difference {sci['landcover']['p_max_abs_diff_mm']} mm).</p>" + tbl(sci['landcover']['rows']))
     H.append(f"<p>CESM future vs historical, 100-year 24-hour NG: median change "
              f"{sci['cesm_change_ng_100yr_24h_pct']['median']}% (10th-90th percentile over places "
              f"{sci['cesm_change_ng_100yr_24h_pct']['p10']}% to {sci['cesm_change_ng_100yr_24h_pct']['p90']}%).</p>")

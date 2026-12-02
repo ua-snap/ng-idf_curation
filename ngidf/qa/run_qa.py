@@ -8,8 +8,13 @@ Writes <out>/qa.json and <out>/figures/*.png:
               config_vs_template.diff: which DHSVM config keys the app filled in, and how many values.
   fits        From each run's result.npz: annual maxima per fit (the app drops the first), quantiles
               non-decreasing in probability, CI brackets the fitted value, no missing values.
-  science     From the coverage: 100-yr 24-h depths, NG/P ratio by land cover, rain/snowmelt/rain-on-snow
-              mix of the W_veg annual maxima, CESM future change; maps and community curves.
+  science     From the coverage (each place's own land cover): 100-yr 24-h depths, NG/P ratio by land cover,
+              rain/snowmelt/rain-on-snow mix of the W_veg annual maxima, CESM future change; maps and community
+              curves. Land-cover scenarios: 100-yr 24-h NG per land cover at the places that have them, and
+              whether precipitation (P) stays the same across land covers, as it must (it is forcing).
+
+Runs are those of the runs stage (<place>/<dataset>) and, when given, of the runs_landcover stage
+(the manifest's run_dir, <place>/<land cover>/<dataset>).
 """
 import argparse
 import ast
@@ -78,12 +83,21 @@ def check_adaptation(text):
     return problems
 
 
-def fidelity(runs_root, manifest):
+def run_list(runs_root, manifest):
+    """[(run dir, label, dataset)] for a manifest; run_dir column if present, else <place>/<dataset>."""
+    out = []
+    for r in manifest.itertuples(index=False):
+        rd = getattr(r, 'run_dir', None)
+        rd = rd if isinstance(rd, str) and rd else f'{r.place_id}/{r.dataset}'
+        out.append((Path(runs_root) / rd, rd, r.dataset))
+    return out
+
+
+def fidelity(runs, runs_root):
     sigs, examples, problems, n = Counter(), {}, [], 0
     keys = defaultdict(set)
     key_runs = Counter()
-    for r in manifest.itertuples(index=False):
-        d = runs_root / r.place_id / r.dataset
+    for d, label, _ in runs:
         f = d / 'adaptations.diff'
         if not f.exists():
             continue
@@ -91,10 +105,10 @@ def fidelity(runs_root, manifest):
         t = f.read_text()
         s = diff_signature(t)
         sigs[s] += 1
-        examples.setdefault(s, dict(run=f'{r.place_id}/{r.dataset}', diff=t))
+        examples.setdefault(s, dict(run=label, diff=t))
         p = check_adaptation(t)
         if p:
-            problems.append(dict(run=f'{r.place_id}/{r.dataset}', problems=p))
+            problems.append(dict(run=label, problems=p))
         c = d / 'config_vs_template.diff'
         if c.exists():
             for line in c.read_text().splitlines():
@@ -118,10 +132,9 @@ def fidelity(runs_root, manifest):
 
 
 # -------------------------------------------------------------------------------------------- fits
-def fits(runs_root, manifest):
+def fits(runs):
     rows = []
-    for r in manifest.itertuples(index=False):
-        d = runs_root / r.place_id / r.dataset
+    for d, _, dataset in runs:
         rj = d / 'run.json'
         if not rj.exists() or json.loads(rj.read_text()).get('status') != 'ok':
             continue
@@ -134,7 +147,7 @@ def fits(runs_root, manifest):
             a = z[k]
             am = z[f'{win}/am_{dur}_{var}']
             mag, lo, hi = a
-            rows.append(dict(dataset=r.dataset, window=win, var=var, dur=dur, am=len(am),
+            rows.append(dict(dataset=dataset, window=win, var=var, dur=dur, am=len(am),
                              finite=bool(np.isfinite(a).all()),
                              monotonic=bool(np.all(np.diff(mag) >= -0.01)),
                              ci_brackets=bool(np.all((lo <= mag + 0.01) & (mag <= hi + 0.01)))))
@@ -154,22 +167,70 @@ def enc(nc, name):
     return ast.literal_eval(nc[name].encoding)
 
 
+def own_cover(a, current, fill):
+    """(location, land_cover, ...) -> (location, ...): each location's own land cover (fill where it has none)."""
+    out = np.full(a.shape[:1] + a.shape[2:], fill, dtype=a.dtype)
+    for li, ci in current.items():
+        out[li] = a[li, ci]
+    return out
+
+
 def load_cov(cov_dir):
+    """Read ngidf_places(.nc, _am.nc). mag/lo/hi and the AM arrays are each place's own land cover, so the
+    science summary reads coverages with or without the land_cover axis alike; lc_mag keeps the axis."""
     with Dataset(Path(cov_dir) / 'ngidf_places.nc') as nc:
         loc, ds, var, dur = enc(nc, 'location'), enc(nc, 'dataset'), enc(nc, 'variable'), enc(nc, 'duration')
-        mag = np.ma.filled(nc['magnitude'][:].astype(float), np.nan)
-        lo = np.ma.filled(nc['ci_lower'][:].astype(float), np.nan)
-        hi = np.ma.filled(nc['ci_upper'][:].astype(float), np.nan)
+        has_lc = 'land_cover' in nc.dimensions
+        lc = enc(nc, 'land_cover') if has_lc else None
+        current = ast.literal_eval(nc.getncattr('current_land_cover')) if has_lc else None
+        raw = {b: np.ma.filled(nc[b][:].astype(float), np.nan) for b in ('magnitude', 'ci_lower', 'ci_upper')}
         attrs = {k: nc.getncattr(k) for k in nc.ncattrs()}
+    lc_mag = raw['magnitude'] if has_lc else None
+    if has_lc:
+        raw = {b: own_cover(a, current, np.nan) for b, a in raw.items()}
     mech = None
     am_path = Path(cov_dir) / 'ngidf_places_am.nc'
     if am_path.exists():
         with Dataset(am_path) as nc:
-            mech = dict(ds=enc(nc, 'dataset'), dur=enc(nc, 'duration'),
-                        mech=np.ma.filled(nc['mechanism'][:], -9999), used=np.ma.filled(nc['used_in_fit'][:], -9999))
+            m, u = np.ma.filled(nc['mechanism'][:], -9999), np.ma.filled(nc['used_in_fit'][:], -9999)
+            if 'land_cover' in nc.dimensions:
+                m, u = own_cover(m, current, -9999), own_cover(u, current, -9999)
+            mech = dict(ds=enc(nc, 'dataset'), dur=enc(nc, 'duration'), mech=m, used=u)
     inv = lambda e: {v: k for k, v in e.items()}  # noqa: E731
-    return dict(loc=[loc[i] for i in range(len(loc))], ds=inv(ds), var=inv(var), dur=inv(dur), mag=mag, lo=lo, hi=hi,
-                attrs=attrs, am=mech)
+    return dict(loc=[loc[i] for i in range(len(loc))], ds=inv(ds), var=inv(var), dur=inv(dur), mag=raw['magnitude'],
+                lo=raw['ci_lower'], hi=raw['ci_upper'], attrs=attrs, am=mech, lc=lc, current=current, lc_mag=lc_mag)
+
+
+def landcover_scenarios(cov, places):
+    """100-yr 24-h NG and P per land cover at the places with curves for more than their own cover, and the
+    largest difference in P between land covers (P is forcing: it must not depend on the cover)."""
+    if cov['lc_mag'] is None:
+        return None
+    a, d24, I = cov['lc_mag'], cov['dur'][24], I100
+    P, NG = cov['var']['P'], cov['var']['W_veg']
+    names = places.set_index('id')['name']
+    rows, pdiff, nplaces = [], [], 0
+    for li, own in cov['current'].items():
+        have = [ci for ci in cov['lc'] if np.isfinite(a[li, ci]).any()]
+        if len(have) < 2:
+            continue
+        nplaces += 1
+        pid = cov['loc'][li]
+        for ci in have:
+            pdiff.append(np.nanmax(np.abs(a[li, ci, :, P] - a[li, own, :, P])) if np.isfinite(a[li, own, :, P]).any()
+                         else np.nan)
+            row = dict(place=f'{pid} {names.get(pid, "")}', land_cover=cov['lc'][ci] + (' (own)' if ci == own else ''))
+            for key, lab in (('WRF_historical', 'NG_WRF_hist'), ('Daymet_historical', 'NG_Daymet'),
+                             ('CESM_futu_ensemble_mean', 'NG_CESM_futu')):
+                v = a[li, ci, cov['ds'][key], NG, d24, I]
+                row[lab] = round(float(v), 1) if np.isfinite(v) else None
+            p = a[li, ci, cov['ds']['WRF_historical'], P, d24, I]
+            ng = row['NG_WRF_hist']
+            row['NG_over_P_WRF_hist'] = round(ng / float(p), 3) if ng is not None and np.isfinite(p) else None
+            rows.append(row)
+    pdiff = [x for x in pdiff if np.isfinite(x)]
+    return dict(places=nplaces, rows=rows,
+                p_max_abs_diff_mm=round(float(max(pdiff)), 4) if pdiff else None)
 
 
 def science(cov, places, defaults, fig_dir):
@@ -215,6 +276,7 @@ def science(cov, places, defaults, fig_dir):
     out['cesm_change_ng_100yr_24h_pct'] = dict(median=round(float(np.nanmedian(chg)), 1),
                                                p10=round(float(np.nanpercentile(chg, 10)), 1),
                                                p90=round(float(np.nanpercentile(chg, 90)), 1))
+    out['landcover'] = landcover_scenarios(cov, places)
 
     lon = pl.longitude.values.astype(float)
     lon = np.where(lon > 0, lon - 360, lon)
@@ -290,6 +352,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--runs-root', required=True)
     ap.add_argument('--manifest', required=True)
+    ap.add_argument('--landcover-runs-root', help='runs of the runs_landcover stage')
+    ap.add_argument('--landcover-manifest', help='manifest of the runs_landcover stage')
     ap.add_argument('--coverage-dir', required=True)
     ap.add_argument('--places', required=True)
     ap.add_argument('--defaults', required=True)
@@ -297,10 +361,12 @@ def main():
     a = ap.parse_args()
     out = Path(a.out_dir)
     (out / 'figures').mkdir(parents=True, exist_ok=True)
-    manifest = pd.read_csv(a.manifest)
     runs_root = Path(a.runs_root)
-    fid = fidelity(runs_root, manifest)
-    fit, _ = fits(runs_root, manifest)
+    runs = run_list(runs_root, pd.read_csv(a.manifest))
+    if a.landcover_manifest and Path(a.landcover_manifest).exists():
+        runs += run_list(a.landcover_runs_root, pd.read_csv(a.landcover_manifest))
+    fid = fidelity(runs, runs_root)
+    fit, _ = fits(runs)
     cov = load_cov(a.coverage_dir)
     sci, figs = science(cov, pd.read_csv(a.places), pd.read_csv(a.defaults), out / 'figures')
     res = dict(fidelity=fid, fits=fit, science=sci, figures=figs, coverage_dir=a.coverage_dir)

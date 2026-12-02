@@ -67,6 +67,10 @@ def main():
     probs = ast.literal_eval(nc['exceedance'].encoding)
     ari_index = {a: min(probs, key=lambda i: abs(1 / (1 - probs[i]) - a)) for a in ARIS}
     mag, lo, hi, mn, mx = (nc[v][:] for v in ['magnitude', 'ci_lower', 'ci_upper', 'member_min', 'member_max'])
+    if 'land_cover' in nc.dimensions:   # each place's own land cover
+        current = ast.literal_eval(nc.current_land_cover)
+        pick = [current.get(i, 0) for i in range(len(loc))]
+        mag, lo, hi, mn, mx = (a[np.arange(len(loc)), pick] for a in (mag, lo, hi, mn, mx))
     inputs = pd.read_csv(args.coverage_dir / 'ngidf_places_inputs.csv')
     names = inputs.set_index('id').name
 

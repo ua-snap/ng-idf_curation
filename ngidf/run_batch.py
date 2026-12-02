@@ -8,6 +8,9 @@
             result, as it would be in the app: the task still exits 0. A task exits 1 only when a
             run left no run.json (infrastructure problem), so retrying the task makes sense.
   status    Summarise run outcomes.
+
+A manifest may have a `run_dir` column (output directory under --out-root); without it a run writes to
+<place_id>/<dataset>. The land-cover scenario runs use <place_id>/<land_cover>/<dataset>.
 """
 import argparse
 import json
@@ -57,13 +60,19 @@ def cmd_manifest(args):
     print(f'{len(m)} runs -> {args.out}; datasets: {m.dataset.value_counts().to_dict()}')
 
 
+def run_dir(row):
+    """Output directory of a manifest row, relative to the out root."""
+    d = getattr(row, 'run_dir', None)
+    return d if isinstance(d, str) and d else f'{row.place_id}/{row.dataset}'
+
+
 def run_one(row, args):
-    out = Path(args.out_root) / row.place_id / row.dataset
+    out = Path(args.out_root) / run_dir(row)
     rj = out / 'run.json'
     if rj.exists():
         try:
             if json.loads(rj.read_text()).get('status') == 'ok':
-                return row.place_id, row.dataset, 'skipped'
+                return run_dir(row), 'skipped'
         except json.JSONDecodeError:
             pass
     cmd = [sys.executable, '-I', str(REPO / 'ngidf/run_point.py'), '--app-dir', args.app_dir,
@@ -75,14 +84,14 @@ def run_one(row, args):
         cmd.append('--keep-pixel')
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode == 0:
-        return row.place_id, row.dataset, 'ok'
+        return run_dir(row), 'ok'
     out.mkdir(parents=True, exist_ok=True)
     (out / 'stderr.log').write_text(r.stderr[-20000:])
     try:
         recorded = json.loads(rj.read_text()).get('status') == 'failed'
     except (OSError, json.JSONDecodeError):
         recorded = False
-    return row.place_id, row.dataset, 'model-failed (recorded)' if recorded else f'FAILED rc={r.returncode}'
+    return run_dir(row), 'model-failed (recorded)' if recorded else f'FAILED rc={r.returncode}'
 
 
 def cmd_run(args):
@@ -91,8 +100,8 @@ def cmd_run(args):
     print(f'task {args.task}/{args.ntasks}: {len(part)} runs, {args.workers} workers', flush=True)
     fails = 0
     with ThreadPoolExecutor(max_workers=args.workers) as ex:
-        for pid, ds, st in ex.map(lambda r: run_one(r, args), part.itertuples(index=False)):
-            print(pid, ds, st, flush=True)
+        for rd, st in ex.map(lambda r: run_one(r, args), part.itertuples(index=False)):
+            print(rd, st, flush=True)
             fails += st.startswith('FAILED')
     print(f'done; {fails} runs without a result', flush=True)
     sys.exit(1 if fails else 0)
@@ -102,7 +111,7 @@ def cmd_status(args):
     m = pd.read_csv(args.manifest)
     st = []
     for r in m.itertuples(index=False):
-        rj = Path(args.out_root) / r.place_id / r.dataset / 'run.json'
+        rj = Path(args.out_root) / run_dir(r) / 'run.json'
         st.append(json.loads(rj.read_text()).get('status', '?') if rj.exists() else 'missing')
     m['status'] = st
     print(m.groupby(['dataset', 'status']).size().unstack(fill_value=0).to_string())

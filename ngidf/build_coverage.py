@@ -1,14 +1,20 @@
 """Assemble the Phase 1 place-indexed NG-IDF coverages from per-run results.
 
 Outputs (netCDF4, ready for wcst_import general_coverage):
-  ngidf_places.nc     location x dataset x variable x duration x exceedance
+  ngidf_places.nc     location x land_cover x dataset x variable x duration x exceedance
                       bands: magnitude, ci_lower, ci_upper, member_min, member_max (mm)
-  ngidf_places_am.nc  location x dataset x variable x duration x am_index
+  ngidf_places_am.nc  location x land_cover x dataset x variable x duration x am_index
                       bands: am_depth (mm), water_year, peak_date, mechanism, used_in_fit
-  ngidf_places_fit.nc location x dataset x variable x duration
+  ngidf_places_fit.nc location x land_cover x dataset x variable x duration
                       bands: xi, alpha (mm), n_fit: the Gumbel fit behind each curve of ngidf_places.
                       Its metadata gives the formulas and the k table that turn them back to the
                       curve and its CI, so whoever serves it needs nothing else.
+  ngidf_places_inputs.csv            per place: location, forcing cells, its own land cover, LAI, height
+  ngidf_places_landcover_inputs.csv  per place and land cover with curves or runs: the run's inputs
+
+land_cover is the app's ten Point Mode classes (ngidf/landcover.py CLASSES). A place's own class holds
+its own runs (runs root); the other classes hold the land-cover scenario runs (landcover runs root),
+where they were run. The attribute current_land_cover maps each location to its own class.
 
 Every axis is an integer index with an `encoding` attribute (a Python-literal dict
 from index to label), the convention the SNAP data API decodes.
@@ -28,6 +34,7 @@ from netCDF4 import Dataset
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'ngidf'))
 import appinfo  # noqa: E402  (method settings read from the app's own code)
+import landcover  # noqa: E402  (the land-cover classes and the scenario rule)
 FILL = -9999.0
 DURATIONS = [1, 3, 6, 12, 24, 48, 72]
 PROBS = [round(0.50 + 0.01 * i, 2) for i in range(50)] + [0.998]
@@ -184,9 +191,10 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def load_run(runs_root, pid, ds):
-    p = Path(runs_root) / pid / ds / 'result.npz'
-    rj = Path(runs_root) / pid / ds / 'run.json'
+def load_run(run_dir):
+    """result.npz of a run that finished ok, else None."""
+    p = Path(run_dir) / 'result.npz'
+    rj = Path(run_dir) / 'run.json'
     if not p.exists() or not rj.exists() or json.loads(rj.read_text()).get('status') != 'ok':
         return None
     return np.load(p)
@@ -208,7 +216,20 @@ def failed_runs(runs_root, places):
     return out
 
 
-def nodata_text(places, defaults, failures=None):
+def failed_scenarios(lc_root, table):
+    """{DHSVM error line: ['<place> <land cover>', ...]} for the land-cover scenario runs that stopped."""
+    out = {}
+    for r in table[table.run].itertuples(index=False):
+        for rj in (Path(lc_root) / r.id / r.land_cover).glob('*/run.json'):
+            if json.loads(rj.read_text()).get('status') == 'failed':
+                log = rj.parent / 'dhsvm.log'
+                msg = next((l.strip() for l in log.read_text().splitlines() if 'error' in l.lower()), 'DHSVM failed') \
+                    if log.exists() else 'run failed'
+                out.setdefault(msg.replace('"', "'"), set()).add(f'{r.id} {r.land_cover}')
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def nodata_text(places, defaults, failures=None, scenario_failures=None):
     def names(df):
         return ', '.join(f'{r.id} {r.name}' for r in df.itertuples())
     parts, listed = [], set()
@@ -233,6 +254,9 @@ def nodata_text(places, defaults, failures=None):
             parts.append(f'{pid} {name}: DHSVM stopped for {len(dss)} dataset(s) with the message: {msg}. '
                          'The app would stop the same way for these inputs, so those entries are nodata.')
     parts.append('Daymet entries are nodata wherever Daymet forcing is unavailable, and for 1 to 12 hour durations.')
+    for msg, runs in (scenario_failures or {}).items():
+        parts.append(f'Land-cover scenarios where DHSVM stopped with the message {msg} (all their datasets, or some, '
+                     f'are nodata): {", ".join(runs)}.')
     return ' '.join(parts)
 
 
@@ -247,6 +271,7 @@ def axis_var(nc, name, values, encoding, long_name, dtype='i4'):
 def build(args):
     places = pd.read_csv(args.places)
     defaults = pd.read_csv(args.defaults) if Path(args.defaults).exists() else None
+    table = pd.read_csv(args.landcover_table) if args.landcover_table else None
     model = dict(l.split('=', 1) for l in Path(args.model_file).read_text().splitlines()
                  if '=' in l and not l.lstrip().startswith('#'))
     commit = model['APP_COMMIT']
@@ -257,34 +282,47 @@ def build(args):
     if g['distribution'].split()[0] != 'Gumbel' or not g['drops_first_am'] or len(g['ci_quantiles'] or []) != 2:
         raise SystemExit(f'app method differs from what the metadata text describes: {g}')
     ci, (qlo, qhi), nsim = g['ci_level_percent'], g['ci_quantiles'], g['bootstrap_samples']
-    L, D, V, T, E = len(places), len(DATASETS), 2, len(DURATIONS), len(PROBS)
-    mag = np.full((L, D, V, T, E), FILL, np.float32)
+    L, C, D, V, T, E = len(places), len(landcover.CLASSES), len(DATASETS), 2, len(DURATIONS), len(PROBS)
+    mag = np.full((L, C, D, V, T, E), FILL, np.float32)
     lo, hi, mn, mx = (np.full_like(mag, FILL) for _ in range(4))
-    xi = np.full((L, D, V, T), np.nan)          # float64 while building; float32 in the file
-    alpha = np.full((L, D, V, T), np.nan)
-    nfit = np.full((L, D, V, T), -9999, np.int16)
+    xi = np.full((L, C, D, V, T), np.nan)          # float64 while building; float32 in the file
+    alpha = np.full((L, C, D, V, T), np.nan)
+    nfit = np.full((L, C, D, V, T), -9999, np.int16)
     NAM = 33
     A = len(AM_DATASETS)
-    am_depth = np.full((L, A, V, T, NAM), FILL, np.float32)
-    am_wy = np.full((L, A, V, T, NAM), -9999, np.int16)
-    am_date = np.full((L, A, V, T, NAM), -9999, np.int32)
-    am_mech = np.full((L, A, V, T, NAM), -9999, np.int16)
-    am_used = np.full((L, A, V, T, NAM), -9999, np.int16)
+    am_depth = np.full((L, C, A, V, T, NAM), FILL, np.float32)
+    am_wy = np.full((L, C, A, V, T, NAM), -9999, np.int16)
+    am_date = np.full((L, C, A, V, T, NAM), -9999, np.int32)
+    am_mech = np.full((L, C, A, V, T, NAM), -9999, np.int16)
+    am_used = np.full((L, C, A, V, T, NAM), -9999, np.int16)
     di = {k: i for i, (k, *_) in enumerate(DATASETS)}
     ai = {k: i for i, (k, *_) in enumerate(AM_DATASETS)}
     epoch = dt.date(1970, 1, 1)
-    counts = {}
-    for li, pid in enumerate(places.id):
+
+    # where each (place, land cover) entry comes from: the place's own class from its own runs, the others
+    # from the scenario runs (only those that were run)
+    own = {}
+    if defaults is not None:
+        d = defaults[defaults.cover_code >= 0]
+        own = {pid: int(landcover.INDEX[lc]) for pid, lc in zip(d.id, d.land_cover)}
+    sources = {(pid, c): Path(args.runs_root) / pid for pid, c in own.items()}
+    if table is not None and args.landcover_runs_root:
+        for r in table[table.run].itertuples(index=False):
+            sources[(r.id, int(r.land_cover_index))] = Path(args.landcover_runs_root) / r.id / r.land_cover
+
+    def fill(li, c, run_root):
+        """Write one place and land cover's runs (one per forcing dataset) into the arrays."""
+        found = []
         cache = {}
         for key, src, win, _ in DATASETS:
             if src is None:
                 continue
             if src not in cache:
-                cache[src] = load_run(args.runs_root, pid, src)
+                cache[src] = load_run(run_root / src)
             r = cache[src]
             if r is None:
                 continue
-            counts[key] = counts.get(key, 0) + 1
+            found.append(key)
             for vi, (vname, _) in VARIABLES.items():
                 for ti, d in enumerate(DURATIONS):
                     k = f'{win}/IDF_{d}h_{vname}'
@@ -292,83 +330,125 @@ def build(args):
                         continue
                     a = r[k]
                     ok = np.isfinite(a)
-                    mag[li, di[key], vi, ti] = np.where(ok[0], a[0], FILL)
-                    lo[li, di[key], vi, ti] = np.where(ok[1], a[1], FILL)
-                    hi[li, di[key], vi, ti] = np.where(ok[2], a[2], FILL)
+                    mag[li, c, di[key], vi, ti] = np.where(ok[0], a[0], FILL)
+                    lo[li, c, di[key], vi, ti] = np.where(ok[1], a[1], FILL)
+                    hi[li, c, di[key], vi, ti] = np.where(ok[2], a[2], FILL)
                     # the fit behind the curve, from the values get_IDF.R fitted (column 4, first row dropped)
                     amk = f'{win}/am_{d}h_{vname}'
                     fit = gumbel_fit(r[amk][1:, 3]) if amk in r.files else None
                     if fit is not None:
-                        xi[li, di[key], vi, ti], alpha[li, di[key], vi, ti] = fit
-                        nfit[li, di[key], vi, ti] = len(r[amk]) - 1
+                        xi[li, c, di[key], vi, ti], alpha[li, c, di[key], vi, ti] = fit
+                        nfit[li, c, di[key], vi, ti] = len(r[amk]) - 1
                     if key in ai:
                         am = r[f'{win}/am_{d}h_{vname}']
                         n = len(am)
-                        am_depth[li, ai[key], vi, ti, :n] = am[:, 3]
+                        am_depth[li, c, ai[key], vi, ti, :n] = am[:, 3]
                         for j in range(n):
                             y, m_, dd = int(am[j, 0]), int(am[j, 1]), int(am[j, 2])
-                            am_date[li, ai[key], vi, ti, j] = (dt.date(y, m_, dd) - epoch).days
-                            am_wy[li, ai[key], vi, ti, j] = y + 1 if m_ >= 10 else y
-                            am_used[li, ai[key], vi, ti, j] = 0 if j == 0 else 1
+                            am_date[li, c, ai[key], vi, ti, j] = (dt.date(y, m_, dd) - epoch).days
+                            am_wy[li, c, ai[key], vi, ti, j] = y + 1 if m_ >= 10 else y
+                            am_used[li, c, ai[key], vi, ti, j] = 0 if j == 0 else 1
                             if vname == 'W_veg':
-                                am_mech[li, ai[key], vi, ti, j] = int(am[j, 7])
+                                am_mech[li, c, ai[key], vi, ti, j] = int(am[j, 7])
         # ensemble means (app: mean of member magnitudes, shading = member min/max)
         for key, period, win in ENSEMBLES:
             members = [di[f'CESM_{period}_LE{m}' + ('' if win == 'full' else '_nearterm')] for m in MEMBERS]
-            stack = mag[li, members]  # (4, V, T, E)
+            stack = mag[li, c, members]  # (4, V, T, E)
             valid = (stack != FILL).all(axis=0)
             mean = stack.astype(np.float64).mean(axis=0)
-            mag[li, di[key]] = np.where(valid, mean, FILL)
-            mn[li, di[key]] = np.where(valid, stack.min(axis=0), FILL)
-            mx[li, di[key]] = np.where(valid, stack.max(axis=0), FILL)
+            mag[li, c, di[key]] = np.where(valid, mean, FILL)
+            mn[li, c, di[key]] = np.where(valid, stack.min(axis=0), FILL)
+            mx[li, c, di[key]] = np.where(valid, stack.max(axis=0), FILL)
             # mean of Gumbel lines in -ln(-ln p) = Gumbel with the mean xi and alpha; no n_fit (no CI)
-            fvalid = np.isfinite(xi[li, members]).all(axis=0)
-            xi[li, di[key]] = np.where(fvalid, xi[li, members].mean(axis=0), np.nan)
-            alpha[li, di[key]] = np.where(fvalid, alpha[li, members].mean(axis=0), np.nan)
+            fvalid = np.isfinite(xi[li, c, members]).all(axis=0)
+            xi[li, c, di[key]] = np.where(fvalid, xi[li, c, members].mean(axis=0), np.nan)
+            alpha[li, c, di[key]] = np.where(fvalid, alpha[li, c, members].mean(axis=0), np.nan)
             if valid.any():
-                counts[key] = counts.get(key, 0) + 1
+                found.append(key)
+        return found
+
+    counts, lc_counts = {}, {k: 0 for k, _, _ in landcover.CLASSES}
+    for li, pid in enumerate(places.id):
+        for c, (lc, _, _) in enumerate(landcover.CLASSES):
+            if (pid, c) not in sources:
+                continue
+            found = fill(li, c, sources[(pid, c)])
+            if found:
+                lc_counts[lc] += 1
+            if own.get(pid) == c:      # counts per dataset: the places' own covers, as in Phase 1A
+                for key in found:
+                    counts[key] = counts.get(key, 0) + 1
+
+    if (ci, [qlo, qhi], nsim) != (g['ci_level_percent'], list(g['ci_quantiles']), g['bootstrap_samples']):
+        raise SystemExit('CI settings changed while building; they must be the app\'s')   # guards the metadata
 
     # the k table, and how well the fits reproduce the stored curves (read by the stage checks)
     P = np.array(PROBS, np.float64)
     ns = sorted({int(n) for n in np.unique(nfit) if n > 1})
     ktab = k_table(ns, P, qlo, qhi)
-    fcheck = fit_check(mag, lo, hi, mn, mx, xi, alpha, nfit, ktab, P, di)
+    flat = lambda a: a.reshape((L * C,) + a.shape[2:])  # noqa: E731  (fit_check takes one leading axis)
+    fcheck = fit_check(*map(flat, (mag, lo, hi, mn, mx, xi, alpha, nfit)), ktab, P, di)
 
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     loc_enc = {i: p for i, p in enumerate(places.id)}
+    lc_enc = {i: k for i, (k, _, _) in enumerate(landcover.CLASSES)}
+    current = {i: own[p] for i, p in enumerate(places.id) if p in own}
+    scenario_ids = sorted(table[table.run].id.unique()) if table is not None else []
+    scope = ('the other land covers were run for every place with a land cover' if landcover.SCOPE == 'all' else
+             f"the other land covers were run only for {', '.join(scenario_ids) or 'no place'} (a test of the "
+             'land-cover axis); for the other places only their own land cover has values')
     common = dict(
         method=METHOD.format(commit=commit, upstream=model['UPSTREAM_REPO'].removesuffix('.git'),
                              branch=model['UPSTREAM_BRANCH'], ci=ci, nsim=nsim),
         batch_adaptations=ADAPTATIONS, reproduced_app_behaviours=QUIRKS,
+        land_cover_axis=('The land_cover axis holds the ten land covers of the app\'s Point Mode. '
+                         'current_land_cover gives, for each location with a land cover, the index of its own cover; '
+                         'the other indices are the same place with its land cover changed. '
+                         + landcover.RULE_TEXT + f' In this file {scope}.'),
+        land_cover_descriptions=json.dumps({k: f'{label} (DHSVM vegetation class {code})'
+                                            for k, label, code in landcover.CLASSES}),
+        current_land_cover=repr(current),
         app_source=(f"{model['UPSTREAM_REPO']} branch {model['UPSTREAM_BRANCH']} commit {commit} "
                     f"(fetched from the SNAP mirror {model['APP_REPO']} tag {model['APP_REF']}); "
                     f"model version {model['MODEL_LABEL']}: {model.get('MODEL_DESCRIPTION', '')}"),
         processing_code=f'github.com/ua-snap ng-idf_curation commit {git_rev()}',
         places_source='SNAP API, https://earthmaps.io/places/communities, region Alaska (565 places), snapshot 2026-11-17',
-        nodata_locations=nodata_text(places, defaults, failed_runs(args.runs_root, places)),
+        nodata_locations=nodata_text(places, defaults, failed_runs(args.runs_root, places),
+                                     failed_scenarios(args.landcover_runs_root, table) if table is not None and
+                                     args.landcover_runs_root else None),
         units='mm (depth over the duration); inches = mm / 25.4',
         creator='Scenarios Network for Alaska and Arctic Planning (SNAP), University of Alaska Fairbanks',
         date_created=dt.date.today().isoformat(),
     )
 
-    with Dataset(out / 'ngidf_places.nc', 'w') as nc:
-        for name, n in [('location', L), ('dataset', D), ('variable', V), ('duration', T), ('exceedance', E)]:
+    def axes(nc, dataset_list, dataset_name, last=None):
+        """Dimensions and index variables: location, land_cover, dataset, variable, duration (+ last)."""
+        dims = [('location', L), ('land_cover', C), ('dataset', len(dataset_list)), ('variable', V),
+                ('duration', T)] + ([last[:2]] if last else [])
+        for name, n in dims:
             nc.createDimension(name, n)
         axis_var(nc, 'location', np.arange(L), loc_enc, 'SNAP API place id')
-        axis_var(nc, 'dataset', np.arange(D), {i: k for i, (k, *_) in enumerate(DATASETS)}, 'forcing dataset and window')
+        axis_var(nc, 'land_cover', np.arange(C), lc_enc, 'land cover (the app\'s Point Mode classes)')
+        axis_var(nc, 'dataset', np.arange(len(dataset_list)), {i: k for i, (k, *_) in enumerate(dataset_list)},
+                 dataset_name)
         axis_var(nc, 'variable', np.arange(V), {k: v[0] for k, v in VARIABLES.items()}, 'IDF variable')
         axis_var(nc, 'duration', np.arange(T), {i: d for i, d in enumerate(DURATIONS)}, 'duration (hours)')
-        axis_var(nc, 'exceedance', np.arange(E), {i: p for i, p in enumerate(PROBS)},
-                 'non-exceedance probability (return period = 1/(1-p) years)')
-        dims = ('location', 'dataset', 'variable', 'duration', 'exceedance')
+        if last:
+            axis_var(nc, last[0], np.arange(last[1]), last[2], last[3])
+        return tuple(n for n, _ in dims)
+
+    with Dataset(out / 'ngidf_places.nc', 'w') as nc:
+        dims = axes(nc, DATASETS, 'forcing dataset and window',
+                    ('exceedance', E, {i: p for i, p in enumerate(PROBS)},
+                     'non-exceedance probability (return period = 1/(1-p) years)'))
         for name, arr, ln in [('magnitude', mag, 'fitted depth (Gumbel L-moments)'),
                               ('ci_lower', lo, f'lower bound of the {ci:g} percent CI ({100 * qlo:g}th percentile of {nsim} bootstrap fits)'),
                               ('ci_upper', hi, f'upper bound of the {ci:g} percent CI ({100 * qhi:g}th percentile of {nsim} bootstrap fits)'),
                               ('member_min', mn, 'CESM ensemble rows only: minimum of the 4 member magnitudes'),
                               ('member_max', mx, 'CESM ensemble rows only: maximum of the 4 member magnitudes')]:
             v = nc.createVariable(name, 'f4', dims, zlib=True, complevel=4, fill_value=np.float32(FILL),
-                                  chunksizes=(1, D, V, T, E))
+                                  chunksizes=(1, C, D, V, T, E))
             v[:] = arr
             v.long_name, v.units = ln, 'mm'
         nc.setncatts(dict(title='NG-IDF and precipitation IDF curves for Alaska places',
@@ -376,24 +456,21 @@ def build(args):
                           variable_descriptions=json.dumps({v[0]: v[1] for v in VARIABLES.values()}),
                           **common))
         if defaults is not None:
-            nc.setncattr('location_inputs', 'see ngidf_places_inputs.csv (lat, lon, forcing cells, land cover, LAI, height, defaults_source)')
+            nc.setncattr('location_inputs', 'see ngidf_places_inputs.csv (lat, lon, forcing cells, land cover, LAI, '
+                                            'height, defaults_source) and ngidf_places_landcover_inputs.csv (land '
+                                            'cover, LAI and height of each land-cover entry)')
 
     with Dataset(out / 'ngidf_places_am.nc', 'w') as nc:
-        for name, n in [('location', L), ('dataset', A), ('variable', V), ('duration', T), ('am_index', NAM)]:
-            nc.createDimension(name, n)
-        axis_var(nc, 'location', np.arange(L), loc_enc, 'SNAP API place id')
-        axis_var(nc, 'dataset', np.arange(A), {i: k for i, (k, *_) in enumerate(AM_DATASETS)}, 'forcing dataset (full period)')
-        axis_var(nc, 'variable', np.arange(V), {k: v[0] for k, v in VARIABLES.items()}, 'IDF variable')
-        axis_var(nc, 'duration', np.arange(T), {i: d for i, d in enumerate(DURATIONS)}, 'duration (hours)')
-        axis_var(nc, 'am_index', np.arange(NAM), {i: i for i in range(NAM)}, 'position in the annual-maximum series')
-        dims = ('location', 'dataset', 'variable', 'duration', 'am_index')
-        for name, arr, typ, fill, ln, units in [
+        dims = axes(nc, AM_DATASETS, 'forcing dataset (full period)',
+                    ('am_index', NAM, {i: i for i in range(NAM)}, 'position in the annual-maximum series'))
+        for name, arr, typ, fill_, ln, units in [
                 ('am_depth', am_depth, 'f4', np.float32(FILL), 'water-year annual maximum depth', 'mm'),
                 ('water_year', am_wy, 'i2', np.int16(-9999), 'water year of the annual maximum (Oct-Sep, labelled by the ending year)', '1'),
                 ('peak_date', am_date, 'i4', np.int32(-9999), 'last day of the maximum window', 'days since 1970-01-01'),
                 ('mechanism', am_mech, 'i2', np.int16(-9999), 'W_veg only: 1 rain, 2 snowmelt, 3 rain-on-snow (app classification)', '1'),
                 ('used_in_fit', am_used, 'i2', np.int16(-9999), '1 if used in the Gumbel fit; the app drops the first value', '1')]:
-            v = nc.createVariable(name, typ, dims, zlib=True, complevel=4, fill_value=fill, chunksizes=(1, A, V, T, NAM))
+            v = nc.createVariable(name, typ, dims, zlib=True, complevel=4, fill_value=fill_,
+                                  chunksizes=(1, C, A, V, T, NAM))
             v[:] = arr
             v.long_name, v.units = ln, units
         nc.setncatts(dict(title='Annual maxima behind the NG-IDF and precipitation IDF curves for Alaska places',
@@ -404,21 +481,16 @@ def build(args):
                   k_upper={str(n): [round(float(v), 5) for v in ktab[n][1]] for n in ns},
                   bootstrap_samples=K_DRAWS, seed=K_SEED, app_bootstrap_samples=nsim)
     with Dataset(out / 'ngidf_places_fit.nc', 'w') as nc:
-        for name, n in [('location', L), ('dataset', D), ('variable', V), ('duration', T)]:
-            nc.createDimension(name, n)
-        axis_var(nc, 'location', np.arange(L), loc_enc, 'SNAP API place id')
-        axis_var(nc, 'dataset', np.arange(D), {i: k for i, (k, *_) in enumerate(DATASETS)}, 'forcing dataset and window')
-        axis_var(nc, 'variable', np.arange(V), {k: v[0] for k, v in VARIABLES.items()}, 'IDF variable')
-        axis_var(nc, 'duration', np.arange(T), {i: d for i, d in enumerate(DURATIONS)}, 'duration (hours)')
-        dims = ('location', 'dataset', 'variable', 'duration')
-        for name, arr, typ, fill, ln, units in [
+        dims = axes(nc, DATASETS, 'forcing dataset and window')
+        for name, arr, typ, fill_, ln, units in [
                 ('xi', np.where(np.isfinite(xi), xi, FILL), 'f4', np.float32(FILL),
                  'Gumbel location parameter xi (L-moment fit)', 'mm'),
                 ('alpha', np.where(np.isfinite(alpha), alpha, FILL), 'f4', np.float32(FILL),
                  'Gumbel scale parameter alpha (L-moment fit)', 'mm'),
                 ('n_fit', nfit, 'i2', np.int16(-9999),
                  'number of annual maxima in the fit; selects the k table row for the CI; nodata for ensemble rows', '1')]:
-            v = nc.createVariable(name, typ, dims, zlib=True, complevel=4, fill_value=fill, chunksizes=(min(L, 64), D, V, T))
+            v = nc.createVariable(name, typ, dims, zlib=True, complevel=4, fill_value=fill_,
+                                  chunksizes=(min(L, 64), C, D, V, T))
             v[:] = arr
             v.long_name, v.units = ln, units
         nc.setncatts(dict(
@@ -450,11 +522,19 @@ def build(args):
         inp = places[[c for c in cols if c in places]].merge(defaults, on='id', how='left')
         inp.insert(0, 'location', np.arange(L))
         inp.to_csv(out / 'ngidf_places_inputs.csv', index=False)
-    (out / 'build_summary.json').write_text(json.dumps(dict(counts=counts, commit=commit, ci_level_percent=ci,
-                                                            ci_quantiles=[qlo, qhi], bootstrap_samples=nsim,
-                                                            model_label=model['MODEL_LABEL'],
+    if table is not None:
+        loc_of = {p: i for i, p in enumerate(places.id)}
+        lci = table[table.in_scope & table.id.isin(loc_of)].copy()
+        lci.insert(0, 'location', lci.id.map(loc_of).astype(int))
+        has = (mag[..., 0] != FILL).any(axis=(2, 3, 4))         # (L, C): any curve
+        lci['has_curves'] = [bool(has[int(r.location), int(r.land_cover_index)]) for r in lci.itertuples()]
+        lci.drop(columns=['run', 'in_scope']).to_csv(out / 'ngidf_places_landcover_inputs.csv', index=False)
+    (out / 'build_summary.json').write_text(json.dumps(dict(counts=counts, landcover_counts=lc_counts, commit=commit,
+                                                            ci_level_percent=ci, ci_quantiles=[qlo, qhi],
+                                                            bootstrap_samples=nsim, model_label=model['MODEL_LABEL'],
+                                                            landcover_scope=landcover.SCOPE,
                                                             processing_commit=git_rev(), fit_check=fcheck), indent=2) + '\n')
-    print(json.dumps(counts, indent=1))
+    print(json.dumps(dict(counts=counts, landcover_counts=lc_counts), indent=1))
 
 
 def main():
@@ -462,6 +542,8 @@ def main():
     ap.add_argument('--places', default=str(REPO / 'data/places/places_ak.csv'))
     ap.add_argument('--defaults', default=str(REPO / 'data/places/place_defaults.csv'))
     ap.add_argument('--runs-root', required=True)
+    ap.add_argument('--landcover-runs-root', help='runs of the land-cover scenarios (stage runs_landcover)')
+    ap.add_argument('--landcover-table', help='landcover_table.csv of stage runs_landcover')
     ap.add_argument('--out-dir', required=True)
     ap.add_argument('--app-dir', required=True, help='app checkout the runs used (method settings are read from it)')
     ap.add_argument('--model-file', default=str(REPO / 'config/model_versions/a582a5c.env'))
