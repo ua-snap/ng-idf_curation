@@ -9,7 +9,7 @@ how to turn the stored fit into a curve and its confidence band, with a tested P
 | Coverage ID on Zeus | Axes | Size | Made by |
 |---|---|---:|---|
 | `ngidf_places_fit_all_landcover` | `location` 565 × `land_cover` 10 × `dataset` 24 × `variable` 2 × `duration` 7 | 19 MB | Flow run `theta-adib-y` (2026-12-01, curation commit `a65d64e`): the current layout |
-| `ngidf_places_fit` | `location` 565 × `dataset` 24 × `variable` 2 × `duration` 7 | 1.9 MB | Flow run `omega-sakurai-r` (2026-11-24, curation commit `214e001`): the layout before the land-cover axis, each place at its own cover |
+| `ngidf_places_fit` | `location` 565 × `dataset` 24 × `variable` 2 × `duration` 7 | 1.9 MB | Flow run `omega-sakurai-r` (2026-11-24, curation commit `214e001`): the layout before the land-cover axis, each place at its default land cover |
 
 Both hold the Gumbel fit behind each curve (ξ, α, n_fit), not the curves themselves. Every flow run also
 delivers two larger coverages that are **not** ingested: `ngidf_places` (the curves at 51 return periods, with
@@ -18,7 +18,7 @@ their `wcst_import` recipes, are in the run's package folder, `rasdaman/` (see t
 
 The coverage ID is set at ingestion. The repo's recipes name the fit coverage `ngidf_places_fit`; the land-cover
 version was ingested as `ngidf_places_fit_all_landcover` so that both layouts could be served side by side.
-Their own-cover values are identical (checked in the [coverage report](reports/ngidf_coverage_report.md)).
+Their default-land-cover values are identical (checked in the [coverage report](reports/ngidf_coverage_report.md)).
 
 ## Axes
 
@@ -64,7 +64,7 @@ global attributes.
 
 | Attribute | Contents |
 |---|---|
-| `current_land_cover` | Python-literal dict, location index → land-cover index: each place's own cover |
+| `current_land_cover` | Python-literal dict, location index → land-cover index: each place's default land cover |
 | `ci_k_table` | JSON: the 51 probabilities and `k_lower` / `k_upper` for n_fit 15 and 31, with the CI level |
 | `curve_formula`, `ci_formula`, `ensemble_rows` | The formulas below, in words |
 | `agreement_with_ngidf_places` | JSON: how closely curves rebuilt from the fit match the 51-point curves (measured at build time) |
@@ -98,11 +98,13 @@ and an ensemble-mean cell has `null` for n_fit.
 
 ## Which land cover to read
 
-`current_land_cover[location]` is the index of the place's own land cover. That entry is the place as it is,
+`current_land_cover[location]` is the index of the place's **default land cover**, the one the pipeline's
+`defaults` stage gives it (H. Yan's table, or the most common NLCD 2016 class in its 1 km cell). That entry is
+the place as it is,
 with its own LAI and canopy height, and it is what `ngidf_places_fit` holds. Every other index is the same place
 run with a different cover (to show the effect of fire, clearing or development). For now those exist only for 5
 test places (Central, Chena Hot Springs, Fairbanks, Salcha, Murphy Dome); everywhere else they are nodata. Their
-LAI and canopy height are a provisional stand-in until the app's author gives a rule, so don't publish them yet.
+LAI and canopy height are a provisional stand-in until H. Yan gives a rule, so don't publish them yet.
 
 Precipitation (`P`) is forcing, so it is the same for every cover; only NG changes. Five places have no own
 cover at all and are nodata everywhere (listed in `nodata_locations`).
@@ -139,7 +141,7 @@ def get(url):
         return r.read()
 
 
-# Once (cache it): axis labels, each place's own land cover, the k table
+# Once (cache it): axis labels, each place's default land cover, the k table
 md = ET.fromstring(get(f'{OWS}&REQUEST=DescribeCoverage&COVERAGEID={COV}')).find(f'.//{RAS}covMetadata')
 axis = {a.tag[len(RAS):]: {label: int(i) for i, label in ast.literal_eval(a.find(f'{RAS}encoding').text).items()}
         for a in md.find(f'{RAS}axes')}
@@ -193,10 +195,10 @@ For `ngidf_places_fit` (no land-cover axis) drop the `[lc]` index: one place's J
 |---|---|
 | Everything for AK357, AK441, AK466, AK472, AK479 | No Daymet land cell within 1.5 km, or no NLCD land cover in the cell: the app would not run there |
 | WRF and CESM2-LE for AK160 Hyder | The place lies outside the 4 km grid |
-| Everything for 14 places, and Salcha's own cover | DHSVM stops on short wetland canopies ("Wind profile error"); the app would stop the same way. Reported to the app's author |
+| Everything for 14 places, and Salcha's default land cover | DHSVM stops on short wetland canopies ("Wind profile error"); the app would stop the same way. Reported to H. Yan |
 | Daymet at 1, 3, 6 and 12 h | Daymet is daily; the app reports 24, 48 and 72 h only |
 | `n_fit` on ensemble-mean rows | The app gives the ensemble no band |
-| Land covers other than a place's own, outside the 5 test places | Not run yet |
+| Land covers other than a place's default, outside the 5 test places | Not run yet |
 
 The exact list, with the reason for each place, is the `nodata_locations` attribute.
 

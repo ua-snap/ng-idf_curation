@@ -97,7 +97,7 @@ Each issue says what it is, how it affects the results, and what is open or plan
 
 ## Land-cover scenarios: provisional LAI and canopy height
 
-**What it is.** The coverages have a `land_cover` axis with the ten land covers of the app's Point Mode, so that a curve can be shown for a place as it is and as it would be with another cover (after a fire, clearing or development). Each place's own cover is its usual run, with its own LAI and canopy height. The other covers are the same place run again with that cover. The author has not yet said which LAI and canopy height go with a changed cover. Until he does, they are a stand-in:
+**What it is.** The coverages have a `land_cover` axis with the ten land covers of the app's Point Mode, so that a curve can be shown for a place as it is and as it would be with another cover (after a fire, clearing or development). Each place's default land cover is its usual run, with the LAI and canopy height of its cell. The other covers are the same place run again with that cover. The author has not yet said which LAI and canopy height go with a changed cover. Until he does, they are a stand-in:
 
 | Cover | LAI and canopy height |
 |---|---|
@@ -109,8 +109,8 @@ The live app keeps a cell's own LAI and height when the user picks another cover
 
 **Impact.**
 - **Precipitation curves:** none. They don't depend on land cover; a QA check confirms that they are the same for every cover.
-- **NG curves of the changed covers:** provisional, and they will change with the author's rule. The curves of each place's own cover are not affected.
-- **Scope:** the other covers are run only for the places named in the `runs_landcover` checks (a test of the land-cover axis). For the other places, only their own cover has values.
+- **NG curves of the changed covers:** provisional, and they will change with the author's rule. The curves of each place's default land cover are not affected.
+- **Scope:** the other covers are run only for the places named in the `runs_landcover` checks (a test of the land-cover axis). For the other places, only their default land cover has values.
 
 **Planned.** Replace the stand-in with the author's rule for LAI and canopy height, and his view of which covers are plausible where. Then run the other covers at every place.
 
@@ -168,7 +168,7 @@ The live app keeps a cell's own LAI and height when the user picks another cover
 
 ## Coverage delivered for Rasdaman, not yet ingested
 
-**What it is.** Each run delivers the coverage ready for SNAP's Rasdaman server, in a `rasdaman/` folder next to this document: the three coverage files (`ngidf_places.nc`, `ngidf_places_am.nc`, `ngidf_places_fit.nc`), the per-place inputs table (`ngidf_places_inputs.csv`), the inputs of each land-cover entry (`ngidf_places_landcover_inputs.csv`) and the three `wcst_import` recipes that load them. All three coverages have a `land_cover` axis after `location`; the attribute `current_land_cover` gives each place's own cover. Coverages ingested from releases made before this axis existed have a different shape and must be ingested again. Loading them into the server (ingestion) is a separate step on that server; the pipeline does not do it. Before delivery, the coverage stage runs SNAP's Rasdaman metadata check (`rasdaman_metadata_check.py` from `ua-snap/rasdaman-audit`) on all three files. It looks for the word "into" in the metadata, which makes Rasdaman return empty responses for encoded requests.
+**What it is.** Each run delivers the coverage ready for SNAP's Rasdaman server, in a `rasdaman/` folder next to this document: the three coverage files (`ngidf_places.nc`, `ngidf_places_am.nc`, `ngidf_places_fit.nc`), the per-place inputs table (`ngidf_places_inputs.csv`), the inputs of each land-cover entry (`ngidf_places_landcover_inputs.csv`) and the three `wcst_import` recipes that load them. All three coverages have a `land_cover` axis after `location`; the attribute `current_land_cover` gives each place's default land cover. Coverages ingested from releases made before this axis existed have a different shape and must be ingested again. Loading them into the server (ingestion) is a separate step on that server; the pipeline does not do it. Before delivery, the coverage stage runs SNAP's Rasdaman metadata check (`rasdaman_metadata_check.py` from `ua-snap/rasdaman-audit`) on all three files. It looks for the word "into" in the metadata, which makes Rasdaman return empty responses for encoded requests.
 
 **Impact.** None on the values. The data API serves these curves only once the coverage is ingested.
 

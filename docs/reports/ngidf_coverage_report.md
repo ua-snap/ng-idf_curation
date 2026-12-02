@@ -1,7 +1,7 @@
 # NG-IDF curves from the coverages on Zeus
 
 _Generated 2026-12-02 by [`scripts/reports/coverage_report.py`](../../scripts/reports/coverage_report.py)
-from the coverages on SNAP's Rasdaman server (zeus.snap.uaf.edu). Run it again to refresh the report; it needs only network access._
+from local copies of the coverages (`ngidf_places_fit.nc`, `all_landcover.nc`) instead of the server zeus.snap.uaf.edu. Run it without `--files` to read the server._
 
 This report reads the NG-IDF coverages the way the SNAP API will: it fetches the stored Gumbel fit of every
 curve (ξ, α and the number of years fitted) and rebuilds the curves and their 90% confidence bands
@@ -17,11 +17,11 @@ precipitation alone would be undersized. All depths are in mm over the duration 
 
 | Coverage | Shape (axes) | Created | Processing code | Size |
 |---|---|---|---|---:|
-| [`ngidf_places_fit`](https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=DescribeCoverage&COVERAGEID=ngidf_places_fit&outputType=GeneralGridCoverage) | location 565 × dataset 24 × variable 2 × duration 7 | 2026-11-24 | `214e001` | 1.9 MB |
+| [`ngidf_places_fit`](https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=DescribeCoverage&COVERAGEID=ngidf_places_fit&outputType=GeneralGridCoverage) | location 565 × dataset 24 × variable 2 × duration 7 | 2026-11-24 | `214e001` | 1.2 MB |
 | [`ngidf_places_fit_all_landcover`](https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=DescribeCoverage&COVERAGEID=ngidf_places_fit_all_landcover&outputType=GeneralGridCoverage) | location 565 × land_cover 10 × dataset 24 × variable 2 × duration 7 | 2026-12-01 | `a65d64e` | 19.0 MB |
 
-- `ngidf_places_fit` holds every place at its own land cover. The community sections below read it.
-- `ngidf_places_fit_all_landcover` adds the `land_cover` axis: each place's own cover (given by the attribute `current_land_cover`) plus
+- `ngidf_places_fit` holds every place at its default land cover. The community sections below read it.
+- `ngidf_places_fit_all_landcover` adds the `land_cover` axis: each place's default land cover (given by the attribute `current_land_cover`) plus
   the same place run with each other land cover of the app's Point Mode, where those runs exist. The
   land-cover section reads it, and the checks compare the two coverages.
 - Model: https://github.com/hydro-yan/NG_IDF_AWS.git branch feature/add_spatial_map commit a582a5cf22e2142740e2839abf3f89213c27dc56.
@@ -32,7 +32,7 @@ precipitation alone would be undersized. All depths are in mm over the duration 
 ![NG-IDF and precipitation IDF curves, WRF (ERA5), historical, 24 h](./ngidf_coverage_report_files/ng_vs_p_curves.png)
 
 _WRF (ERA5), historical, 24-hour duration. Lines are the fitted Gumbel curves; shading is the 90% band
-(ξ + α·k from the k table). The land cover under each name is the place's own cover._
+(ξ + α·k from the k table). The land cover under each name is the place's default land cover._
 
 At the 100-year 24-hour depth, NG is larger than P at 5 of 8 places with WRF (ERA5), historical.
 
@@ -98,11 +98,11 @@ _Numbers: [`durations.csv`](./ngidf_coverage_report_files/durations.csv)._
 ## 5. Land cover
 
 Read from `ngidf_places_fit_all_landcover`. Each panel shows the 100-year 24-hour NG depth (WRF (ERA5), historical) for the same place run
-with each of the ten land covers of the app's Point Mode. The place's own cover is highlighted, the dashed
+with each of the ten land covers of the app's Point Mode. The place's default land cover is highlighted, the dashed
 line is P (the same for every cover), and the whiskers are the 90% band.
 
 **Provisional.** 5 places have the other land covers so far. For a changed cover, the LAI and
-canopy height are a stand-in until the app's author gives a rule: the median of that class in the author's
+canopy height are a stand-in until H. Yan gives a rule: the median of that class in H. Yan's
 Interior table, LAI and height 0 for Open, and the Grass values for Moss.
 
 ![NG-IDF by land cover](./ngidf_coverage_report_files/landcover_ng.png)
@@ -115,14 +115,14 @@ Interior table, LAI and height 0 for Open, and the Grass values for Moss.
 | Salcha (AK344) | 77.0 | 74.5 | 72.9 | 73.7 | 70.9 | 71.7 | 72.0 | 71.7 | **—** | 71.7 | 77.5 |
 | Murphy Dome Long Range Radar Site (AK571) | 89.5 | 85.7 | 85.0 | 85.2 | 87.4 | 87.7 | **88.6** | 87.8 | 84.8 | 87.7 | 85.4 |
 
-_Bold: the place's own cover. Numbers, with the band: [`landcover.csv`](./ngidf_coverage_report_files/landcover.csv)._
+_Bold: the place's default land cover. Numbers, with the band: [`landcover.csv`](./ngidf_coverage_report_files/landcover.csv)._
 
 ## 6. Checks on the coverages
 
 | Check | Result |
 |---|---|
 | Both coverages list the same 565 places in the same order | yes |
-| Own-cover slice of `ngidf_places_fit_all_landcover` (from `current_land_cover`) equals `ngidf_places_fit` | identical: 178,438 curves; largest difference in ξ 0 mm, in α 0 mm; same nodata pattern: yes; same n_fit: yes |
+| Default-land-cover slice of `ngidf_places_fit_all_landcover` (from `current_land_cover`) equals `ngidf_places_fit` | identical: 178,438 curves; largest difference in ξ 0 mm, in α 0 mm; same nodata pattern: yes; same n_fit: yes |
 | P is the same for every land cover | largest spread of P's ξ across covers at the 5 land-cover places: 0 mm |
 | Places with no curve at all | 19: AK10, AK46, AK72, AK98, AK156, AK167, AK199, AK209, AK222, AK257, AK271, AK356, AK357, AK441, AK466, AK471, AK472, AK479, AK537 |
 | Curves rebuilt from the fit vs the 51-point curves (from the coverage metadata, measured when it was built) | 193,198 curves; largest difference in depth 0.0051 mm, in ensemble range 0.0051 mm |
@@ -178,7 +178,7 @@ https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=GetCove
 
 ## Appendix: the places shown
 
-| Place | ID | `location` index | Latitude | Longitude | Own land cover |
+| Place | ID | `location` index | Latitude | Longitude | Default land cover |
 |---|---|---:|---:|---:|---|
 | Fairbanks | AK124 | 117 | 64.838 | -147.716 | open |
 | Chena Hot Springs | AK62 | 57 | 65.053 | -146.056 | evergreen |
@@ -189,7 +189,7 @@ https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=GetCove
 | Utqiaġvik | AK418 | 399 | 71.290 | -156.789 | open |
 | Arctic Village | AK22 | 20 | 68.127 | -145.538 | shrub |
 
-Names and coordinates are from the SNAP API place list (https://earthmaps.io/places/communities); the own land cover is from the
+Names and coordinates are from the SNAP API place list (https://earthmaps.io/places/communities); the default land cover is from the
 `current_land_cover` attribute of `ngidf_places_fit_all_landcover`. The curves of these places for every dataset, variable and
 duration, at return periods 2, 5, 10, 25, 50, 100, 500 years, are in [`curves.csv`](./ngidf_coverage_report_files/curves.csv) (the datasets
 of the tables above; the single CESM2-LE members are in the coverage).

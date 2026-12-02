@@ -4,9 +4,9 @@ Fetches two coverages with WCS GetCoverage (netCDF, which carries the coverage m
 Markdown report with figures and CSV tables. Nothing is read from Chinook, so anyone with network access
 can rebuild it.
 
-  ngidf_places_fit                location x dataset x variable x duration: every place at its own land cover
+  ngidf_places_fit                location x dataset x variable x duration: every place at its default land cover
   ngidf_places_fit_all_landcover  location x land_cover x dataset x variable x duration: the land-cover layout
-                                  (each place's own cover, given by the attribute current_land_cover, plus the
+                                  (each place's default land cover, given by the attribute current_land_cover, plus the
                                   land-cover scenarios where they were run)
 
 Every curve is rebuilt from its Gumbel fit (xi, alpha, n_fit) with the formulas and the k table stored in the
@@ -242,7 +242,7 @@ def main():
     today = dt.date.today().isoformat()
 
     def own(i, dataset, variable, duration=D):
-        """A place's curve at its own land cover, from ngidf_places_fit."""
+        """A place's curve at its default land cover, from ngidf_places_fit."""
         return cv.get(fit, fit_idx(fit, loc[i], dataset, variable, duration), dataset)
 
     def at(c, j=ti):
@@ -406,7 +406,7 @@ def main():
             ax.annotate('no curve:\nmodel\nstopped', (current[l], 0), xytext=(0, 4), textcoords='offset points',
                         ha='center', va='bottom', fontsize=7, color=NG)
         plabel = pid if lc_info[pid][0] == pid else f'{lc_info[pid][0]} ({pid})'
-        ax.set_title(f'{plabel}, own cover: {lc_names[current[l]]}', fontsize=9, loc='left')
+        ax.set_title(f'{plabel}, default land cover: {lc_names[current[l]]}', fontsize=9, loc='left')
         t4.append([plabel]
                   + [(f'**{f1(vals[c])}**' if c == current.get(l) else f1(vals[c])) for c in range(C)] + [f1(p100)])
         t4csv += [[pid, lc_info[pid][0], lc_names[c], c == current.get(l), vals[c], los[c], his[c], p100]
@@ -416,7 +416,7 @@ def main():
         fig.tight_layout()
         fig.savefig(files / 'landcover_ng.png', facecolor='white')
         plt.close(fig)
-    write_csv(files / 'landcover.csv', ['id', 'name', 'land_cover', 'own_cover', f'ng_{T}yr_{D}h_mm',
+    write_csv(files / 'landcover.csv', ['id', 'name', 'land_cover', 'default_land_cover', f'ng_{T}yr_{D}h_mm',
                                         'ci_lower_mm', 'ci_upper_mm', f'p_{T}yr_{D}h_mm'], t4csv)
 
     # ---------------------------------------------------------------- consistency checks
@@ -481,8 +481,8 @@ precipitation alone would be undersized. All depths are in mm over the duration 
 | [`{FIT}`]({fit.describe_url}) | {' × '.join(f'{a} {fit.shape[a]}' for a in fit.axes)} | {fit.attrs.get('date_created', '?')} | `{fit.attrs.get('processing_code', '?').split()[-1][:7]}` | {fit.size_mb:.1f} MB |
 | [`{ALL}`]({alc.describe_url}) | {' × '.join(f'{a} {alc.shape[a]}' for a in alc.axes)} | {alc.attrs.get('date_created', '?')} | `{alc.attrs.get('processing_code', '?').split()[-1][:7]}` | {alc.size_mb:.1f} MB |
 
-- `{FIT}` holds every place at its own land cover. The community sections below read it.
-- `{ALL}` adds the `land_cover` axis: each place's own cover (given by the attribute `current_land_cover`) plus
+- `{FIT}` holds every place at its default land cover. The community sections below read it.
+- `{ALL}` adds the `land_cover` axis: each place's default land cover (given by the attribute `current_land_cover`) plus
   the same place run with each other land cover of the app's Point Mode, where those runs exist. The
   land-cover section reads it, and the checks compare the two coverages.
 - Model: {alc.attrs.get('app_source', '?').split(' (')[0]}.
@@ -493,7 +493,7 @@ precipitation alone would be undersized. All depths are in mm over the duration 
 ![NG-IDF and precipitation IDF curves, {LABELS[ds_main]}, {D} h](./{FILES}/ng_vs_p_curves.png)
 
 _{LABELS[ds_main]}, {D}-hour duration. Lines are the fitted Gumbel curves; shading is the {cv.level:g}% band
-(ξ + α·k from the k table). The land cover under each name is the place's own cover._
+(ξ + α·k from the k table). The land cover under each name is the place's default land cover._
 
 At the {T}-year {D}-hour depth, NG is larger than P at {ng_higher} of {len(args.ids)} places with {LABELS[ds_main]}.
 
@@ -533,25 +533,25 @@ _Numbers: [`durations.csv`](./{FILES}/durations.csv)._
 ## 5. Land cover
 
 Read from `{ALL}`. Each panel shows the {T}-year {D}-hour NG depth ({LABELS[ds_main]}) for the same place run
-with each of the ten land covers of the app's Point Mode. The place's own cover is highlighted, the dashed
+with each of the ten land covers of the app's Point Mode. The place's default land cover is highlighted, the dashed
 line is P (the same for every cover), and the whiskers are the {cv.level:g}% band.
 
 **Provisional.** {len(lc_locs)} places have the other land covers so far. For a changed cover, the LAI and
-canopy height are a stand-in until the app's author gives a rule: the median of that class in the author's
+canopy height are a stand-in until H. Yan gives a rule: the median of that class in H. Yan's
 Interior table, LAI and height 0 for Open, and the Grass values for Moss.
 
 {"![NG-IDF by land cover](./" + FILES + "/landcover_ng.png)" if lc_locs else "_No place has land-cover scenarios in this coverage._"}
 
 {md_table(['Place'] + [lc_names[c] for c in range(C)] + ['P'], t4) if lc_locs else ''}
 
-_Bold: the place's own cover. Numbers, with the band: [`landcover.csv`](./{FILES}/landcover.csv)._
+_Bold: the place's default land cover. Numbers, with the band: [`landcover.csv`](./{FILES}/landcover.csv)._
 
 ## 6. Checks on the coverages
 
 | Check | Result |
 |---|---|
 | Both coverages list the same {L} places in the same order | {'yes' if same_loc else '**no**'} |
-| Own-cover slice of `{ALL}` (from `current_land_cover`) equals `{FIT}` | {'identical' if mask_same and dxi == 0 and dal == 0 and n_same else '**differs**'}: {int(both.sum()):,} curves; largest difference in ξ {dxi:.4g} mm, in α {dal:.4g} mm; same nodata pattern: {'yes' if mask_same else 'no'}; same n_fit: {'yes' if n_same else 'no'} |
+| Default-land-cover slice of `{ALL}` (from `current_land_cover`) equals `{FIT}` | {'identical' if mask_same and dxi == 0 and dal == 0 and n_same else '**differs**'}: {int(both.sum()):,} curves; largest difference in ξ {dxi:.4g} mm, in α {dal:.4g} mm; same nodata pattern: {'yes' if mask_same else 'no'}; same n_fit: {'yes' if n_same else 'no'} |
 | P is the same for every land cover | largest spread of P's ξ across covers at the {len(lc_locs)} land-cover places: {p_diff:.4g} mm |
 | Places with no curve at all | {len(no_curve)}: {', '.join(no_curve) or 'none'} |
 | Curves rebuilt from the fit vs the 51-point curves (from the coverage metadata, measured when it was built) | {agreement.get('curves_fitted', '?'):,} curves; largest difference in depth {agreement.get('magnitude_max_abs_diff_mm', '?')} mm, in ensemble range {agreement.get('ensemble_range_max_abs_diff_mm', '?')} mm |
@@ -599,11 +599,11 @@ One place as JSON (each cell is the string `"xi alpha n_fit"`, `null` for nodata
 
 ## Appendix: the places shown
 
-| Place | ID | `location` index | Latitude | Longitude | Own land cover |
+| Place | ID | `location` index | Latitude | Longitude | Default land cover |
 |---|---|---:|---:|---:|---|
 """ + '\n'.join('| ' + ' | '.join(str(c) for c in r) + ' |' for r in places_tbl) + f"""
 
-Names and coordinates are from the SNAP API place list ({PLACES_URL}); the own land cover is from the
+Names and coordinates are from the SNAP API place list ({PLACES_URL}); the default land cover is from the
 `current_land_cover` attribute of `{ALL}`. The curves of these places for every dataset, variable and
 duration, at return periods {', '.join(map(str, RPS))} years, are in [`curves.csv`](./{FILES}/curves.csv) (the datasets
 of the tables above; the single CESM2-LE members are in the coverage).

@@ -1,4 +1,4 @@
-id,name,land_cover,own_cover,ng_100yr_24h_mm,ci_lower_mm,ci_upper_mm,p_100yr_24h_mm
+id,name,land_cover,default_land_cover,ng_100yr_24h_mm,ci_lower_mm,ci_upper_mm,p_100yr_24h_mm
 AK54,Central,open,False,60.84872905815563,51.316420353426935,71.63298246149063,60.22958382131003
 AK54,Central,evergreen,False,56.537150745883345,45.95509470012665,68.50902214248657,60.22958382131003
 AK54,Central,deciduous,True,53.47363306340035,43.70204423649311,64.52859291906357,60.22958382131003
