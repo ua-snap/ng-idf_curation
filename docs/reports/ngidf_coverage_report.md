@@ -1,7 +1,7 @@
 # NG-IDF curves from the coverages on Zeus
 
 _Generated 2026-12-02 by [`scripts/reports/coverage_report.py`](../../scripts/reports/coverage_report.py)
-from local copies of the coverages (`ngidf_places_fit.nc`, `all_landcover.nc`) instead of the server zeus.snap.uaf.edu. Run it without `--files` to read the server._
+from the coverages on SNAP's Rasdaman server (zeus.snap.uaf.edu). Run it again to refresh the report; it needs only network access._
 
 This report reads the NG-IDF coverages the way the SNAP API will: it fetches the stored Gumbel fit of every
 curve (ξ, α and the number of years fitted) and rebuilds the curves and their 90% confidence bands
@@ -17,7 +17,7 @@ precipitation alone would be undersized. All depths are in mm over the duration 
 
 | Coverage | Shape (axes) | Created | Processing code | Size |
 |---|---|---|---|---:|
-| [`ngidf_places_fit`](https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=DescribeCoverage&COVERAGEID=ngidf_places_fit&outputType=GeneralGridCoverage) | location 565 × dataset 24 × variable 2 × duration 7 | 2026-11-24 | `214e001` | 1.2 MB |
+| [`ngidf_places_fit`](https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=DescribeCoverage&COVERAGEID=ngidf_places_fit&outputType=GeneralGridCoverage) | location 565 × dataset 24 × variable 2 × duration 7 | 2026-11-24 | `214e001` | 1.9 MB |
 | [`ngidf_places_fit_all_landcover`](https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=DescribeCoverage&COVERAGEID=ngidf_places_fit_all_landcover&outputType=GeneralGridCoverage) | location 565 × land_cover 10 × dataset 24 × variable 2 × duration 7 | 2026-12-01 | `a65d64e` | 19.0 MB |
 
 - `ngidf_places_fit` holds every place at its default land cover. The community sections below read it.
