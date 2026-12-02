@@ -100,14 +100,13 @@ and an ensemble-mean cell has `null` for n_fit.
 
 `current_land_cover[location]` is the index of the place's **default land cover**, the one the pipeline's
 `defaults` stage gives it (H. Yan's table, or the most common NLCD 2016 class in its 1 km cell). That entry is
-the place as it is,
-with its own LAI and canopy height, and it is what `ngidf_places_fit` holds. Every other index is the same place
+the place as it is, with its own LAI and canopy height, and it is what `ngidf_places_fit` holds. Every other index is the same place
 run with a different cover (to show the effect of fire, clearing or development). For now those exist only for 5
 test places (Central, Chena Hot Springs, Fairbanks, Salcha, Murphy Dome); everywhere else they are nodata. Their
 LAI and canopy height are a provisional stand-in until H. Yan gives a rule, so don't publish them yet.
 
-Precipitation (`P`) is forcing, so it is the same for every cover; only NG changes. Five places have no own
-cover at all and are nodata everywhere (listed in `nodata_locations`).
+Precipitation (`P`) is forcing, so it is the same for every cover; only NG changes. Five places have no default
+land cover (no entry in `current_land_cover`) and are nodata everywhere (listed in `nodata_locations`).
 
 ## From three numbers to a curve
 

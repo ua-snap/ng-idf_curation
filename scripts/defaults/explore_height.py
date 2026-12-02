@@ -1,8 +1,8 @@
-"""Exploration: how does mean_height_m in the author's defaults table relate to LANDFIRE EVH per cell?
+"""Exploration: how does mean_height_m in H. Yan's defaults table relate to LANDFIRE EVH per cell?
 
 Compares the table's height with the mean tree, shrub and herb heights of the EVH pixels in each cell (codes
 101-199 tree, 201-299 shrub, 301-399 herb, heights in m or dm) and with their shares, by land-cover class. A first
-look before infer_height.py; the pipeline uses the author's new height rule (scripts/defaults/build_place_defaults.py).
+look before infer_height.py; the pipeline uses H. Yan's new height rule (scripts/defaults/build_place_defaults.py).
 
     python explore_height.py <zonal_counts .npz of EVH per cell> <gridcell_current_lulc.csv>
 """
