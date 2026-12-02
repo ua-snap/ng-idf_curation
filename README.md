@@ -71,10 +71,10 @@ stored Gumbel distribution parameters and k-tables, and the SNAP API at most app
 
 | What | Where |
 |---|---|
-| Curation code (all science, the pipeline, the QC package) | `github.com/ua-snap/ng-idf_curation`, branch **`main`**. New work goes on a feature branch, is tested with a flow run of that branch, and is merged with a pull request |
-| Prefect flow (a thin driver) | `github.com/ua-snap/prefect`, branch **`ng-idf-pipeline`**, folder `ng_idf/` (not merged into `main` yet). Served from a tmux session (`ngidf`) on `chinook04` as `jdpaul3`, from `~/prefect` ([Running it](#running-it-the-prefect-flow)) |
+| Curation code (all science, the pipeline, the QC package) | `github.com/ua-snap/ng-idf_curation`, branch **`main`**. New work should go on a feature branch, tested with a prefect flow run of that branch, and then merged with a pull request |
+| Prefect flow (a thin driver) | `github.com/ua-snap/prefect`, branch **`ng-idf-pipeline`**, folder `ng_idf/` (not merged into `main` yet). Served from Chinook via `~/prefect` ([Running it](#running-it-the-prefect-flow)) |
 | Prefect server | `https://prefect.earthmaps.io` (SNAP's production server, Prefect 2.14.13) |
-| H. Yan's app | `github.com/hydro-yan/NG_IDF_AWS`, branch `feature/add_spatial_map`; SNAP's mirror `github.com/ua-snap/NG_IDF` (private), tag `app-a582a5c` |
+| H. Yan's app | `github.com/hydro-yan/NG_IDF_AWS`, branch `feature/add_spatial_map`; SNAP's mirror `github.com/ua-snap/NG_IDF`, tag `app-a582a5c` |
 | Data root (all inputs and outputs) | `/import/beegfs/SNAP/jdpaul3/ng-idf_curation_data/` (`DATA_ROOT` in [`config/paths.env`](config/paths.env)), group `snap`, group-writable |
 | Stage outputs | `$DATA_ROOT/stages/<stage>/<fingerprint>/` |
 | Results of each flow run | `$DATA_ROOT/packages/<time>_<model>_<run name>/`: the QC package (PDF and HTML) and `rasdaman/` (coverage files, inputs tables, `wcst_import` recipes) |
@@ -85,9 +85,9 @@ stored Gumbel distribution parameters and k-tables, and the SNAP API at most app
 | Rasdaman metadata check | `github.com/ua-snap/rasdaman-audit`. The flow downloads it with this repo; manual runs use the clone set in `config/paths.env` |
 | Earlier batch work by B. Torgerson | `/beegfs/SNAP/rltorgerson/Oct-NG-IDF/` (`HANDOFF_2026-11-16.md`). It ran the app in an Apptainer container (`ng-idf-wrf-cesm.sif`); this pipeline uses no container. Its forcing extraction was reused, its fitting was not |
 
-## Method: H. Yan's app, 100%
+## Method: H. Yan's app, at a specific commit
 
-We are not hydrologists. **Every scientific choice follows H. Yan's NG-IDF app**: [`hydro-yan/NG_IDF_AWS`](https://github.com/hydro-yan/NG_IDF_AWS),
+**Every scientific choice follows H. Yan's NG-IDF app**: [`hydro-yan/NG_IDF_AWS`](https://github.com/hydro-yan/NG_IDF_AWS),
 branch `feature/add_spatial_map`, commit `a582a5c` (pinned in [`config/model_versions/a582a5c.env`](config/model_versions/a582a5c.env)).
 For each place and forcing dataset we run the app's own code, **without Docker or any other container**: the
 `app` stage fetches the code at the pinned commit, the `dhsvm` stage compiles DHSVM from the app's source, and
@@ -100,14 +100,14 @@ each run calls the app's Python and R functions directly in the `env_ngidf` cond
    for precipitation (`P`) and for water reaching the ground (`W_veg`, the "NG" variable).
 4. `get_IDF.R` (R `lmom`) drops the first annual maximum and fits a Gumbel distribution by L-moments. It reports
    quantiles at 51 non-exceedance probabilities (0.50–0.99 by 0.01, plus 0.998), with a confidence interval
-   from a 500-sample parametric bootstrap (90% at `a582a5c`; the level is read from `get_IDF.R`, and the
-   H. Yan's next version uses 95%).
+   from a 500-sample parametric bootstrap (90% at `a582a5c`; the level is read from `get_IDF.R`, but note that
+   H. Yan's newer version uses 95%).
 5. Values are rounded to 0.01 mm, as in the app. They are depths in mm over the duration.
 
 How the Gumbel fit and its band work, and why three stored numbers per curve are enough, is explained in
 [docs/gumbel_and_k_table.md](docs/gumbel_and_k_table.md).
 
-Batch adaptations (none changes the method; each is also listed in the coverage metadata):
+Batch adaptations listed below do not change the method (these are also listed in the coverage metadata):
 
 | Adaptation | Why |
 |---|---|
@@ -120,7 +120,7 @@ Batch adaptations (none changes the method; each is also listed in the coverage 
 | `set.seed()` per run before `get_IDF.R` | Reproducible bootstrap CI |
 | `get_IDF.R`'s hard-coded `lib.loc` is dropped | Our R library location |
 
-App behaviours we reproduce rather than correct:
+Questionable app behaviours we reproduce rather than correct:
 
 - **First annual maximum dropped,** even though the series already starts on 1 October. Full-period fits
   therefore use 31 water years, and near-term fits 15.
@@ -157,7 +157,7 @@ raw folder has a `SHA256SUMS`), and `out/` is the stage's own `$DATA_ROOT/stages
 | `dhsvm` | Compile DHSVM from H. Yan's source with H. Yan's makefile (the shipped binary is a Cray build that doesn't run on Chinook) | `slurm/stages/dhsvm.sbatch` |
 | `reference` | Run 5 Interior places on H. Yan's own forcing and defaults, so only our wrapper and build differ from the app. Production runs start only if it passes | `slurm/stages/reference.sbatch` |
 | `runs` | Run the app for every place and dataset: DHSVM, annual maxima, Gumbel fit and bootstrap CI | `slurm/stages/runs.sbatch` |
-| `runs_landcover` | Run the places in scope again with each other Point Mode land cover ([`ngidf/landcover.py`](ngidf/landcover.py)) | `slurm/stages/runs.sbatch` |
+| `runs_landcover` | Run the places again with alternate land covers ([`ngidf/landcover.py`](ngidf/landcover.py)) | `slurm/stages/runs.sbatch` |
 | `coverage` | Assemble the three netCDF coverages and their recipes; check that the fit reproduces the curves; run SNAP's Rasdaman metadata check | `slurm/stages/coverage.sbatch` |
 | `qa` | Check every run against H. Yan's code and every fitted curve; compare with a baseline release if one is set; write the HTML report | `slurm/stages/qa.sbatch` |
 
