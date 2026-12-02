@@ -17,7 +17,7 @@ Rasdaman server._
 
 - [What NG-IDF does](#what-ng-idf-does)
 - [Where everything is](#where-everything-is)
-- [Method: H. Yan's app, 100%](#method-h-yans-app-100)
+- [Method: H. Yan's app, at a specific commit](#method-h-yans-app-at-a-specific-commit)
 - [The pipeline](#the-pipeline)
 - [Running it: the Prefect flow](#running-it-the-prefect-flow)
 - [What a run delivers](#what-a-run-delivers)
@@ -39,7 +39,7 @@ snowmelt, and can be larger or smaller than precipitation IDF curves.
 H. Yan and colleagues at Pacific Northwest National Laboratory (PNNL) built the **NG-IDF app**, which computes
 these curves for one point at a time: it simulates the snowpack hour by hour with the DHSVM hydrology model,
 takes the largest amount in each water year for each duration, and fits a Gumbel curve to those annual maxima.
-This repo runs that same app for every Alaska place in the SNAP API using the climate dataset as H. Yan, and 
+This repo runs that same app for every Alaska place in the SNAP API using the same climate datasets as H. Yan, and 
 packages the results for SNAP's Rasdaman server.
 
 - **Places:** the 565 places of the SNAP API place list with `region == "Alaska"`
@@ -49,18 +49,20 @@ packages the results for SNAP's Rasdaman server.
   24 rows per place. SNAP got this data directly from H. Yan (except Daymet). 
 - **Variables and durations:** `W_veg` (NG-IDF) and `P` (precipitation IDF), for 1, 3, 6, 12, 24, 48 and 72 h,
   at return periods from 2 to 500 years.
-- **Phase 1: Land cover scenarios for Alaska places (complete):** each place can also be run with each of the ten land covers of the app's Point
-  Mode, to show how NG changes after fire, clearing or development.
+- **Phase 1: Alaska places (complete; land-cover scenarios provisional):** every place at its default land cover.
+  Each place can also be run with each of the ten land covers of the app's Point Mode, to show how NG changes
+  after fire, clearing or development. Those runs wait on H. Yan's LAI and height rule and cover 5 test places so
+  far.
 - **Phase 2: Full coverage for Alaska (TBD):** wall to wall, every 1 km cell in Alaska. Not yet developed in this repo.
 
 Nothing runs when a user asks for a curve. Everything is computed once per release on Chinook and stored in a Rasdaman coverage; Rasdaman returns
-stored Gumbel distribution parameters and k-tables, and the SNAP API at most applies one formula (the Gumbel distribution function).
+stored Gumbel distribution parameters and k-tables, and the SNAP API at most applies one formula (the Gumbel quantile function).
 
 > [!IMPORTANT]
 > **No Docker.** H. Yan deploys the NG-IDF app as a Docker web app, and SNAP's earlier batch work ran it in a
 > container (an Apptainer image). This pipeline uses no container at all: it fetches the app's code (Python and R)
 > at a pinned commit, compiles DHSVM from the app's source, and calls the app's functions directly in conda
-> environments built from lock files ([Method](#method-h-yans-app-100)).
+> environments built from lock files ([Method](#method-h-yans-app-at-a-specific-commit)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/ngidf_overview_dark.svg">
@@ -74,7 +76,7 @@ stored Gumbel distribution parameters and k-tables, and the SNAP API at most app
 | Curation code (all science, the pipeline, the QC package) | `github.com/ua-snap/ng-idf_curation`, branch **`main`**. New work should go on a feature branch, tested with a prefect flow run of that branch, and then merged with a pull request |
 | Prefect flow (a thin driver) | `github.com/ua-snap/prefect`, branch **`ng-idf-pipeline`**, folder `ng_idf/` (not merged into `main` yet). Served from Chinook via `~/prefect` ([Running it](#running-it-the-prefect-flow)) |
 | Prefect server | `https://prefect.earthmaps.io` (SNAP's production server, Prefect 2.14.13) |
-| H. Yan's app | `github.com/hydro-yan/NG_IDF_AWS`, branch `feature/add_spatial_map`; SNAP's mirror `github.com/ua-snap/NG_IDF`, tag `app-a582a5c` |
+| H. Yan's app | `github.com/hydro-yan/NG_IDF_AWS`, branch `feature/add_spatial_map`; SNAP's mirror `github.com/ua-snap/NG_IDF` (private), tag `app-a582a5c` |
 | Data root (all inputs and outputs) | `/import/beegfs/SNAP/jdpaul3/ng-idf_curation_data/` (`DATA_ROOT` in [`config/paths.env`](config/paths.env)), group `snap`, group-writable |
 | Stage outputs | `$DATA_ROOT/stages/<stage>/<fingerprint>/` |
 | Results of each flow run | `$DATA_ROOT/packages/<time>_<model>_<run name>/`: the QC package (PDF and HTML) and `rasdaman/` (coverage files, inputs tables, `wcst_import` recipes) |
@@ -84,6 +86,20 @@ stored Gumbel distribution parameters and k-tables, and the SNAP API at most app
 | H. Yan's own forcing files (read-only; our validation reference) | `/import/beegfs/CMIP6/arctic-cmip6/NG-IDL/` |
 | Rasdaman metadata check | `github.com/ua-snap/rasdaman-audit`. The flow downloads it with this repo; manual runs use the clone set in `config/paths.env` |
 | Earlier batch work by B. Torgerson | `/beegfs/SNAP/rltorgerson/Oct-NG-IDF/` (`HANDOFF_2026-11-16.md`). It ran the app in an Apptainer container (`ng-idf-wrf-cesm.sif`); this pipeline uses no container. Its forcing extraction was reused, its fitting was not |
+
+> [!NOTE]
+> **The data root is in a personal folder.** `/import/beegfs/SNAP/jdpaul3/ng-idf_curation_data/` belongs to
+> `jdpaul3`, but its group is `snap` and it is group-writable, so anyone in `snap` can run the pipeline with it.
+> Moving it somewhere shared needs a group-writable folder made by `snapdata` or RCS, and more than a `mv`:
+> - the 12 forcing stages, the `app` stage and three environment stages link by absolute path to
+>   `work/forcing/`, `app/` and `envs/` (made before the pipeline existed);
+> - the conda environments and the DHSVM binary contain absolute paths, so they have to be rebuilt;
+> - the `runs` and `runs_landcover` manifests list forcing files by absolute path, so a new data root reruns all
+>   the model runs (about two hours of cluster time; the 30 TB forcing extraction is reused if `work/forcing/`
+>   moves with it).
+>
+> The pipeline needs about 137 GB of it (`raw/`, `stages/`, `packages/`, `work/forcing/`, `envs/`, `app/` and
+> `work/daymet_land_cache.json`); the other ~100 GB is earlier work and pilots.
 
 ## Method: H. Yan's app, at a specific commit
 
