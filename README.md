@@ -4,8 +4,8 @@ Precomputed **NG-IDF** (next-generation intensity–duration–frequency) and pr
 **565 Alaska places** in the SNAP API place list, built with the NG-IDF app's own code and delivered as
 Rasdaman coverages, so the SNAP API can return any place's curves as numbers for a plot or a CSV download.
 
-This README is the one place to start: what the project does, how the pipeline works and how to run it, what
-the coverages hold, and where things stand. Deeper material is in [`docs/`](#documentation).
+This README describes what the project does, how the pipeline works and how to run it, and what
+the coverages hold. Deeper material is in [`docs/`](#documentation).
 
 ![NG-IDF and precipitation IDF curves for eight Alaska communities](docs/reports/ngidf_coverage_report_files/ng_vs_p_curves.png)
 
@@ -15,7 +15,7 @@ Rasdaman server._
 
 ## Contents
 
-- [What this project does](#what-this-project-does)
+- [What NG-IDF does](#what-ng-idf-does)
 - [Where everything is](#where-everything-is)
 - [Method: H. Yan's app, 100%](#method-h-yans-app-100)
 - [The pipeline](#the-pipeline)
@@ -28,7 +28,7 @@ Rasdaman server._
 - [Glossary](#glossary)
 - [Documentation](#documentation)
 
-## What this project does
+## What NG-IDF does
 
 Engineers size culverts, ditches and storm drains for a design storm, such as "the most water expected in 24
 hours once in 100 years". Those numbers usually come from IDF curves built from precipitation alone. In cold
@@ -39,22 +39,22 @@ snowmelt, and can be larger or smaller than precipitation IDF curves.
 H. Yan and colleagues at Pacific Northwest National Laboratory (PNNL) built the **NG-IDF app**, which computes
 these curves for one point at a time: it simulates the snowpack hour by hour with the DHSVM hydrology model,
 takes the largest amount in each water year for each duration, and fits a Gumbel curve to those annual maxima.
-This repo runs that app, unchanged, for every Alaska place in the SNAP API and every climate dataset, on
-Chinook, and packages the results for SNAP's Rasdaman server.
+This repo runs that same app for every Alaska place in the SNAP API using the climate dataset as H. Yan, and 
+packages the results for SNAP's Rasdaman server.
 
 - **Places:** the 565 places of the SNAP API place list with `region == "Alaska"`
   (`https://earthmaps.io/places/communities`).
 - **Datasets:** 12 forcing datasets (Daymet historical; WRF historical, PGW medium and PGW high; WRF driven by
   CESM2-LE members 2, 4, 7 and 9, historical and future), plus the app's near-term windows and ensemble means:
-  24 rows per place.
+  24 rows per place. SNAP got this data directly from H. Yan (except Daymet). 
 - **Variables and durations:** `W_veg` (NG-IDF) and `P` (precipitation IDF), for 1, 3, 6, 12, 24, 48 and 72 h,
   at return periods from 2 to 500 years.
-- **Land cover (Phase 1B):** each place can also be run with each of the ten land covers of the app's Point
+- **Phase 1: Land cover scenarios for Alaska places (complete):** each place can also be run with each of the ten land covers of the app's Point
   Mode, to show how NG changes after fire, clearing or development.
-- **Phase 2 (to be designed):** wall to wall, every 1 km cell in Alaska.
+- **Phase 2: Full coverage for Alaska (TBD):** wall to wall, every 1 km cell in Alaska. Not yet developed in this repo.
 
-Nothing runs when a user asks for a curve. Everything is computed once per release on Chinook; Rasdaman returns
-stored numbers, and the SNAP API at most applies one formula.
+Nothing runs when a user asks for a curve. Everything is computed once per release on Chinook and stored in a Rasdaman coverage; Rasdaman returns
+stored Gumbel distribution parameters and k-tables, and the SNAP API at most applies one formula (the Gumbel distribution function).
 
 > [!IMPORTANT]
 > **No Docker.** H. Yan deploys the NG-IDF app as a Docker web app, and SNAP's earlier batch work ran it in a
@@ -80,7 +80,7 @@ stored numbers, and the SNAP API at most applies one formula.
 | Results of each flow run | `$DATA_ROOT/packages/<time>_<model>_<run name>/`: the QC package (PDF and HTML) and `rasdaman/` (coverage files, inputs tables, `wcst_import` recipes) |
 | The code each flow run uses | A fresh download of this repo and of `rasdaman-audit`, made at the start of every run in `~/ngidf_flow_runs/ngidf_flow_run_<time>_<run name>/` of the SSH account. Folders older than 30 days are deleted |
 | Rasdaman server | `https://zeus.snap.uaf.edu/rasdaman/ows`: coverages `ngidf_places_fit` and `ngidf_places_fit_all_landcover` ([The coverages](#the-coverages)) |
-| Raw forcing archive (read-only, 86 TB) | `/import/beegfs/CMIP6/arctic-cmip6/NG-IDL-Full-Forcing/whole_AK_forcing/` |
+| Raw forcing archive (from H. Yan; read-only, 86 TB) | `/import/beegfs/CMIP6/arctic-cmip6/NG-IDL-Full-Forcing/whole_AK_forcing/` |
 | H. Yan's own forcing files (read-only; our validation reference) | `/import/beegfs/CMIP6/arctic-cmip6/NG-IDL/` |
 | Rasdaman metadata check | `github.com/ua-snap/rasdaman-audit`. The flow downloads it with this repo; manual runs use the clone set in `config/paths.env` |
 | Earlier batch work by B. Torgerson | `/beegfs/SNAP/rltorgerson/Oct-NG-IDF/` (`HANDOFF_2026-11-16.md`). It ran the app in an Apptainer container (`ng-idf-wrf-cesm.sif`); this pipeline uses no container. Its forcing extraction was reused, its fitting was not |
