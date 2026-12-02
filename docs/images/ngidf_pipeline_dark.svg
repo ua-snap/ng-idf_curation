@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1326" width="960" height="1326" role="img" aria-label="NG-IDF pipeline: each stage, what it reads and what it writes">
+<title>NG-IDF pipeline: each stage, what it reads and what it writes</title>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6e7681"/></marker></defs>
+<rect width="960" height="1326" fill="#0d1117"/>
+<text x="307" y="22" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#9198a1" text-anchor="end" letter-spacing="1">READS</text>
+<text x="307" y="38" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">raw/ is $DATA_ROOT/raw/</text>
+<text x="307" y="53" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: outputs of earlier stages</text>
+<text x="480.0" y="22" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#9198a1" text-anchor="middle" letter-spacing="1">STAGE</text>
+<text x="480.0" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="middle">in the order they run</text>
+<text x="653" y="22" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#9198a1" text-anchor="start" letter-spacing="1">WRITES</text>
+<text x="653" y="38" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="start">out/ is $DATA_ROOT/stages/</text>
+<text x="715" y="53" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="start">&lt;stage&gt;/&lt;fingerprint&gt;/out/</text>
+<line x1="0" y1="64" x2="960" y2="64" stroke="#3d444d" stroke-width="1"/>
+<rect x="1" y="72" width="958" height="44" rx="8" fill="#0d1117" stroke="#1f6feb" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="480.0" y="90" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#cae8ff" text-anchor="middle">No Docker, no container</text>
+<text x="480.0" y="107" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="middle">Every job runs the app's code directly, in conda environments built by env_ngidf, env_msim, env_geo and env_report (out/env/, from config/*.lock.txt)</text>
+<rect x="0" y="124" width="960" height="242.0" rx="6" fill="#151b23"/>
+<rect x="0" y="673" width="960" height="257.0" rx="6" fill="#151b23"/>
+<rect x="0" y="1100" width="960" height="212.0" rx="6" fill="#151b23"/>
+<text x="0" y="145" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#cae8ff" text-anchor="start" letter-spacing="0.8">SET UP</text>
+<rect x="347" y="158" width="266" height="46" rx="7" fill="#0c2d4f" stroke="#1f6feb" stroke-width="1.4"/>
+<text x="480.0" y="178.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#cae8ff" text-anchor="middle">app</text>
+<text x="480.0" y="195.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">NG-IDF app code (Python + R, no Docker)</text>
+<text x="307" y="177.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">github.com/ua-snap/NG_IDF</text>
+<text x="307" y="192.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">tag app-a582a5c (pinned commit)</text>
+<line x1="313" y1="181.0" x2="343" y2="181.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="177.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/app/  (the app at that commit)</text>
+<text x="653" y="192.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/appinfo.json  (method settings)</text>
+<line x1="617" y1="181.0" x2="647" y2="181.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<line x1="480.0" y1="206" x2="480.0" y2="217" stroke="#6e7681" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="347" y="220" width="266" height="46" rx="7" fill="#0c2d4f" stroke="#1f6feb" stroke-width="1.4"/>
+<text x="480.0" y="240.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#cae8ff" text-anchor="middle">inputs</text>
+<text x="480.0" y="257.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">Check source checksums</text>
+<text x="307" y="247.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">raw/*/SHA256SUMS</text>
+<line x1="313" y1="243.0" x2="343" y2="243.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="247.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/inputs.json</text>
+<line x1="617" y1="243.0" x2="647" y2="243.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<line x1="480.0" y1="268" x2="480.0" y2="279" stroke="#6e7681" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="347" y="282" width="266" height="76" rx="7" fill="#0c2d4f" stroke="#1f6feb" stroke-width="1.4"/>
+<text x="480.0" y="317.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#cae8ff" text-anchor="middle">places</text>
+<text x="480.0" y="334.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">Model cells, 565 places</text>
+<text x="307" y="301.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">raw/earthmaps_places/</text>
+<text x="307" y="316.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">communities_20261117.json</text>
+<text x="307" y="331.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">WRF and CESM grid files (archive)</text>
+<text x="307" y="346.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: inputs, app</text>
+<line x1="313" y1="320.0" x2="343" y2="320.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="324.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/places_ak.csv</text>
+<line x1="617" y1="320.0" x2="647" y2="320.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="0" y="397" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#cae8ff" text-anchor="start" letter-spacing="0.8">PREPARE THE INPUTS (SIDE BY SIDE)</text>
+<line x1="480.0" y1="360" x2="480.0" y2="407" stroke="#6e7681" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="347" y="410" width="266" height="91" rx="7" fill="#0c2d4f" stroke="#1f6feb" stroke-width="1.4"/>
+<text x="480.0" y="452.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#cae8ff" text-anchor="middle">defaults</text>
+<text x="480.0" y="469.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">Land cover, LAI, height</text>
+<text x="307" y="429.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">raw/nlcd_2016_ak/</text>
+<text x="307" y="444.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">raw/glass_lai_2016_500m/</text>
+<text x="307" y="459.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">raw/landfire_evh_2016_ak/</text>
+<text x="307" y="474.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">H. Yan's custom tables (in the app)</text>
+<text x="307" y="489.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: places, app</text>
+<line x1="313" y1="455.5" x2="343" y2="455.5" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="459.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/place_defaults.csv</text>
+<line x1="617" y1="455.5" x2="647" y2="455.5" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<rect x="347" y="517" width="266" height="76" rx="7" fill="#0c2d4f" stroke="#1f6feb" stroke-width="1.4"/>
+<text x="480.0" y="552.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#cae8ff" text-anchor="middle">forcing (12)</text>
+<text x="480.0" y="569.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">Weather for every cell</text>
+<text x="307" y="536.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">/import/beegfs/CMIP6/arctic-cmip6/</text>
+<text x="307" y="551.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">NG-IDL-Full-Forcing/whole_AK_forcing/</text>
+<text x="307" y="566.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">raw/daymet_v4_pixels/</text>
+<text x="307" y="581.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: places, inputs</text>
+<line x1="313" y1="555.0" x2="343" y2="555.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="551.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/&lt;dataset&gt;/data_&lt;lat&gt;_&lt;lon&gt;</text>
+<text x="653" y="566.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/validation.json  (vs H. Yan's files)</text>
+<line x1="617" y1="555.0" x2="647" y2="555.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<rect x="347" y="609" width="266" height="46" rx="7" fill="#0c2d4f" stroke="#1f6feb" stroke-width="1.4"/>
+<text x="480.0" y="629.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#cae8ff" text-anchor="middle">dhsvm</text>
+<text x="480.0" y="646.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">Compile DHSVM 3.2 from source</text>
+<text x="307" y="636.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: app (its DHSVM source)</text>
+<line x1="313" y1="632.0" x2="343" y2="632.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="636.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/DHSVM3.2</text>
+<line x1="617" y1="632.0" x2="647" y2="632.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="0" y="694" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#cae8ff" text-anchor="start" letter-spacing="0.8">RUN THE MODEL</text>
+<line x1="480.0" y1="657" x2="480.0" y2="704" stroke="#6e7681" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="347" y="707" width="266" height="61" rx="7" fill="#0c2d4f" stroke="#1f6feb" stroke-width="1.4"/>
+<text x="480.0" y="734.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#cae8ff" text-anchor="middle">reference</text>
+<text x="480.0" y="751.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">5 places, H. Yan's inputs</text>
+<text x="307" y="726.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">/import/beegfs/CMIP6/arctic-cmip6/NG-IDL/</text>
+<text x="307" y="741.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">(H. Yan's own forcing files)</text>
+<text x="307" y="756.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: app, dhsvm, places</text>
+<line x1="313" y1="737.5" x2="343" y2="737.5" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="734.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/reference.json</text>
+<text x="653" y="749.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/runs/</text>
+<line x1="617" y1="737.5" x2="647" y2="737.5" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<line x1="480.0" y1="770" x2="480.0" y2="781" stroke="#6e7681" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="347" y="784" width="266" height="46" rx="7" fill="#0c2d4f" stroke="#1f6feb" stroke-width="1.4"/>
+<text x="480.0" y="804.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#cae8ff" text-anchor="middle">runs</text>
+<text x="480.0" y="821.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">6,700 runs, default land cover</text>
+<text x="307" y="803.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: places, defaults,</text>
+<text x="307" y="818.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">forcing (12), dhsvm, app, reference</text>
+<line x1="313" y1="807.0" x2="343" y2="807.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="811.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/&lt;place&gt;/&lt;dataset&gt;/result.npz</text>
+<line x1="617" y1="807.0" x2="647" y2="807.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<line x1="480.0" y1="832" x2="480.0" y2="843" stroke="#6e7681" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="347" y="846" width="266" height="76" rx="7" fill="#0c2d4f" stroke="#1f6feb" stroke-width="1.4"/>
+<text x="480.0" y="881.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#cae8ff" text-anchor="middle">runs_landcover</text>
+<text x="480.0" y="898.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">The other land covers</text>
+<text x="307" y="865.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">ngidf/landcover.py</text>
+<text x="307" y="880.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="end">(default LAI/height, H. Yan rule TBD)</text>
+<text x="307" y="895.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: places, defaults,</text>
+<text x="307" y="910.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">forcing (12), dhsvm, app, reference</text>
+<line x1="313" y1="884.0" x2="343" y2="884.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="880.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/&lt;place&gt;/&lt;cover&gt;/&lt;dataset&gt;/result.npz</text>
+<text x="653" y="895.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/landcover_table.csv</text>
+<line x1="617" y1="884.0" x2="647" y2="884.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="0" y="961" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#cae8ff" text-anchor="start" letter-spacing="0.8">ASSEMBLE AND CHECK</text>
+<line x1="480.0" y1="924" x2="480.0" y2="971" stroke="#6e7681" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="347" y="974" width="266" height="46" rx="7" fill="#0c2d4f" stroke="#1f6feb" stroke-width="1.4"/>
+<text x="480.0" y="994.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#cae8ff" text-anchor="middle">coverage</text>
+<text x="480.0" y="1011.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">Three coverages, recipes</text>
+<text x="307" y="993.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: runs, runs_landcover,</text>
+<text x="307" y="1008.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">places, defaults, app</text>
+<line x1="313" y1="997.0" x2="343" y2="997.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="993.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/ngidf_places.nc  out/ngidf_places_am.nc</text>
+<text x="653" y="1008.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/ngidf_places_fit.nc  out/*inputs.csv</text>
+<line x1="617" y1="997.0" x2="647" y2="997.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<line x1="480.0" y1="1022" x2="480.0" y2="1033" stroke="#6e7681" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="347" y="1036" width="266" height="46" rx="7" fill="#0c2d4f" stroke="#1f6feb" stroke-width="1.4"/>
+<text x="480.0" y="1056.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#cae8ff" text-anchor="middle">qa</text>
+<text x="480.0" y="1073.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">Checks and HTML report</text>
+<text x="307" y="1055.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: coverage, runs,</text>
+<text x="307" y="1070.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">runs_landcover</text>
+<line x1="313" y1="1059.0" x2="343" y2="1059.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="1063.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">out/report.html  out/qa.json</text>
+<line x1="617" y1="1059.0" x2="647" y2="1059.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="0" y="1121" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffd8cc" text-anchor="start" letter-spacing="0.8">DELIVER</text>
+<line x1="480.0" y1="1084" x2="480.0" y2="1131" stroke="#6e7681" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="347" y="1134" width="266" height="46" rx="7" fill="#3a1a10" stroke="#f0683f" stroke-width="1.4"/>
+<text x="480.0" y="1154.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#ffd8cc" text-anchor="middle">package</text>
+<text x="480.0" y="1171.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">QC package, every flow run</text>
+<text x="307" y="1153.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: coverage, qa,</text>
+<text x="307" y="1168.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">every stage's checks</text>
+<line x1="313" y1="1157.0" x2="343" y2="1157.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="1153.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">$DATA_ROOT/packages/&lt;time&gt;_&lt;model&gt;_&lt;run&gt;/</text>
+<text x="653" y="1168.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">ngidf_qc_*.pdf  rasdaman/</text>
+<line x1="617" y1="1157.0" x2="647" y2="1157.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<line x1="480.0" y1="1182" x2="480.0" y2="1193" stroke="#6e7681" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="347" y="1196" width="266" height="46" rx="7" fill="#151b23" stroke="#3d444d" stroke-width="1.4"/>
+<text x="480.0" y="1216.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#e6edf3" text-anchor="middle">Rasdaman on Zeus</text>
+<text x="480.0" y="1233.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">Ingested by hand</text>
+<text x="307" y="1223.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: package (rasdaman/ folder)</text>
+<line x1="313" y1="1219.0" x2="343" y2="1219.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="1215.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">ngidf_places_fit</text>
+<text x="653" y="1230.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">ngidf_places_fit_all_landcover</text>
+<line x1="617" y1="1219.0" x2="647" y2="1219.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<line x1="480.0" y1="1244" x2="480.0" y2="1255" stroke="#6e7681" stroke-width="1.8" marker-end="url(#head)"/>
+<rect x="347" y="1258" width="266" height="46" rx="7" fill="#151b23" stroke="#3d444d" stroke-width="1.4"/>
+<text x="480.0" y="1278.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#e6edf3" text-anchor="middle">SNAP API</text>
+<text x="480.0" y="1295.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1" text-anchor="middle">Serves the web page</text>
+<text x="307" y="1285.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9198a1" text-anchor="end">from above: Rasdaman on Zeus</text>
+<line x1="313" y1="1281.0" x2="343" y2="1281.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="653" y="1285.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#e6edf3" text-anchor="start">curves, bands and CSV, on request</text>
+<line x1="617" y1="1281.0" x2="647" y2="1281.0" stroke="#6e7681" stroke-width="1.6" marker-end="url(#head)"/>
+</svg>
