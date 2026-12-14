@@ -49,7 +49,7 @@ Each issue says what it is, how it affects the results, and what is open or plan
 **Detected by.**
 - `forcing_Daymet` / `cell-mean elevation for every Daymet cell`
 - `forcing_Daymet` / `wind matches the author's files`
-- `forcing_Daymet` / `SW/LW/RH match the author's files`
+- `forcing_Daymet` / `SW/LW/RH match the author's files where T matches`
 
 ## Daymet: temperature residual and the tmax/tmin swap
 
@@ -58,7 +58,7 @@ Each issue says what it is, how it affects the results, and what is open or plan
 - None of the 561 Daymet series we use has such a day between 3 March 1989 and 30 September 2021, so the swap would not change our inputs.
 - Separately, temperature differs from the author's files at 3 of the 50 shared cells, by at most 0.026 °C. Its cause has not been identified.
 
-**Impact.** Negligible. At most 0.026 °C at 3 Interior cells; the other 47 shared cells match to 0.0001 °C.
+**Impact.** Negligible. At most 0.026 °C at 3 Interior cells; the other 47 shared cells match to 0.0001 °C. MetSim computes longwave and humidity from temperature, so at those 3 cells LW differs by up to 0.07 W/m² and RH by up to 0.14 points; every variable of the other 47 cells matches the author's files to the last printed digit.
 
 **Planned.** Add the swap so the code matches the author's script.
 

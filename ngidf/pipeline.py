@@ -721,17 +721,27 @@ class DaymetForcingStage(ForcingStage):
         c += [check("P matches the author's files exactly", s['P_max'] is not None and s['P_max'] <= 1.01e-6,
                     f"max |difference| {num(s['P_max'])} m"),
               check("T matches the author's files (within 0.03 C)", s['T_max'] <= 0.03,
-                    f"max |difference| {num(s['T_max'])} C. Cause not identified. (The author's script swaps "
+                    f"max |difference| {num(s['T_max'])} C, in {s['T_cells_differ']} of {s['cells']} cells. "
+                    "Cause not identified. (The author's script swaps "
                     "maximum and minimum temperature on days when the maximum is lower; this pipeline does not, but "
                     "no day in the Daymet series used here has a maximum below the minimum, so that is not it)",
                     warn=True),
               check("wind matches the author's files", s['W_max'] <= 1.01e-4,
                     f"max |difference| {num(s['W_max'])} m/s in {s['W_cells_differ']} of {s['cells']} cells. The daily "
                     "wind comes from the WRF cell nearest by great-circle distance, as in the author's script", warn=True),
-              check("SW/LW/RH match the author's files", max(s['SW_max'], s['LW_max'], s['RH_max']) <= 1.01e-4,
-                    f"max |difference| SW {num(s['SW_max'])}, LW {num(s['LW_max'])}, RH {num(s['RH_max'])}. MetSim "
-                    "computes radiation and humidity from elevation; at these cells it gets the author's own "
-                    "cell-mean elevation", warn=True)]
+              ]
+        # MetSim derives LW and RH from T, so cells whose T differs differ in LW and RH as well.
+        tol = 1.01e-4
+        t_cells = {r['cell'] for r in v['cells'] if r['T_max'] > tol}
+        other = [r for r in v['cells'] if r['cell'] not in t_cells]
+        o_max = {k: max([r[f'{k}_max'] for r in other], default=0.0) for k in ('SW', 'LW', 'RH')}
+        c.append(check("SW/LW/RH match the author's files where T matches",
+                       s['SW_max'] <= tol and max(o_max.values()) <= tol,
+                       f"{len(other)} of {s['cells']} cells: max |difference| SW {num(o_max['SW'])}, "
+                       f"LW {num(o_max['LW'])}, RH {num(o_max['RH'])}. In the {len(t_cells)} cells where T differs "
+                       f"(check above), LW differs by up to {num(s['LW_max'])} and RH by up to {num(s['RH_max'])}, "
+                       f"because MetSim computes both from T; SW there differs by up to {num(s['SW_max'])}. "
+                       "MetSim gets the author's own cell-mean elevation at these cells", warn=True))
         return c, metrics, dict(validation=v['cells']), ''
 
 

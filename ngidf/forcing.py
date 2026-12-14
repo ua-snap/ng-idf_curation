@@ -199,7 +199,9 @@ def cmd_validate(args):
         r['P_known_bucket_reset'] = int(((m.P_ref == 0) & (m.P >= 0.05)).sum())
         if p.name in legacy:
             g = m.merge(legacy[p.name], on='t')
-            r['RH_legacy_max'] = float((g.RH_legacy.round(4) - g.RH_ref).abs().max())
+            # convert() has rounded to 4 dp already; no second rounding: the CESM Feb 29 hours are means of
+            # two rounded values (5th decimal 0 or 5), printed unrounded in his files as in ours.
+            r['RH_legacy_max'] = float((g.RH_legacy - g.RH_ref).abs().max())
             r['RH_fix_mean'] = float((g.RH - g.RH_ref).mean())   # effect of his humidity fix, RH points
             r['RH_fix_max'] = float((g.RH - g.RH_ref).max())
             r['RH_fix_min'] = float((g.RH - g.RH_ref).min())
