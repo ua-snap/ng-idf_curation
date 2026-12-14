@@ -91,15 +91,15 @@ stored Gumbel distribution parameters and k-tables, and the SNAP API at most app
 > **The data root is in a personal folder.** `/import/beegfs/SNAP/jdpaul3/ng-idf_curation_data/` belongs to
 > `jdpaul3`, but its group is `snap` and it is group-writable, so anyone in `snap` can run the pipeline with it.
 > Moving it somewhere shared needs a group-writable folder made by `snapdata` or RCS, and more than a `mv`:
-> - the 12 forcing stages, the `app` stage and three environment stages link by absolute path to
->   `work/forcing/`, `app/` and `envs/` (made before the pipeline existed);
+> - the 11 `extract_<dataset>` stages, the `app` stage and three environment stages link by absolute path to
+>   `work/forcing_blocks/`, `app/` and `envs/` (made before the pipeline existed);
 > - the conda environments and the DHSVM binary contain absolute paths, so they have to be rebuilt;
 > - the `runs` and `runs_landcover` manifests list forcing files by absolute path, so a new data root reruns all
->   the model runs (about two hours of cluster time; the 30 TB forcing extraction is reused if `work/forcing/`
->   moves with it).
+>   the model runs (about two hours of cluster time; the 30 TB forcing extraction is reused if
+>   `work/forcing_blocks/` moves with it).
 >
-> The pipeline needs about 137 GB of it (`raw/`, `stages/`, `packages/`, `work/forcing/`, `envs/`, `app/` and
-> `work/daymet_land_cache.json`); the other ~100 GB is earlier work and pilots.
+> The pipeline uses `raw/`, `stages/`, `packages/`, `work/forcing_blocks/` (71 GB), `envs/`, `app/` and
+> `work/daymet_land_cache.json`; the rest is earlier work and pilots.
 
 ## Method: H. Yan's app, at a specific commit
 
@@ -128,9 +128,9 @@ Batch adaptations listed below do not change the method (these are also listed i
 | Adaptation | Why |
 |---|---|
 | `ngidf/run_point.py` calls the app functions directly, the same path as `app.py:get_NG_IDF`, and reproduces the web form's rounding of inputs | Batch execution |
-| Land cover and LAI come from H. Yan's Interior table where it covers the place. Elsewhere they are rebuilt statewide with H. Yan's rules from the same sources (NLCD 2016, GLASS LAI 2016 V60 500 m, LANDFIRE 2016 EVH) on the same Daymet 1 km grid. Height uses H. Yan's new rule everywhere (forest: EVH tree pixels; other vegetated covers: shrub and herb pixels), because H. Yan's table was made with an earlier rule. Moss (NLCD 73, 74) runs as DHSVM code 6, the code the app's Moss card sends | The shipped table covers Interior Alaska only |
-| WRF/CESM station files are extracted from the NNA 4 km archive with H. Yan's conversions | The app ships forcing for one cell. **Validated against H. Yan's own station files to text precision** |
-| Daymet station files are rebuilt with H. Yan's recipe: Daymet v4 daily P/Tmax/Tmin, MetSim (MTCLIM, 3-hourly, uniform precipitation), daily WRF wind, Bolton RH | H. Yan's Daymet files cover Interior Alaska only. **Validated against them:** P exact; T exact except at 3 of 50 cells (up to 0.026 °C, cause unknown); wind exact except where H. Yan's great-circle wind-cell rule picks another cell. SW and RH are within 0.3%, because H. Yan gave MetSim the 1 km cell-mean elevation and we use the Daymet pixel elevation |
+| Land cover, LAI and height come from H. Yan's Interior table where it covers the place, in the version he sent on 8 Dec 2026 (made with his final height rule; the app repository doesn't have it yet). Elsewhere they are rebuilt statewide with H. Yan's rules from the same sources (NLCD 2016, GLASS LAI 2016 V60 500 m, LANDFIRE 2016 EVH) on the same Daymet 1 km grid. Over his table the rebuild reproduces LAI exactly at every cell and heights to a median of 0.03 m. Moss (NLCD 73, 74) runs as DHSVM code 6, the code the app's Moss card sends | The shipped table covers Interior Alaska only |
+| WRF/CESM station files are extracted from the NNA 4 km archive with H. Yan's conversions, including his fixes of 30 Nov (rain-bucket resets) and 8 Dec 2026 (RH from `Q2` as a mixing ratio) | The app ships forcing for one cell. **Validated against H. Yan's own station files to text precision.** Our copy of his files predates both fixes, so the check recomputes RH with his earlier formula and counts the bucket-reset hours separately |
+| Daymet station files are rebuilt with H. Yan's recipe: Daymet v4 daily P/Tmax/Tmin, MetSim (MTCLIM, 3-hourly, uniform precipitation) with the 1 km cell-mean elevation, daily wind from the great-circle nearest WRF cell, Bolton RH from MetSim's specific humidity and pressure. The elevation is H. Yan's (`daymet_1km_mean_elevation.csv`) where he has the cell, elsewhere the mean of Copernicus GLO-90, the 90 m DEM he used | H. Yan's Daymet files cover Interior Alaska only. **Validated against them:** every variable to text precision (tested at 8 cells, 2026-12-14), except T at 3 of 50 cells earlier (up to 0.026 °C, cause unknown) |
 | The forcing cell is chosen with the app's own nearest-cell rule, applied over the full 4 km grid | Statewide coverage |
 | Snow parameters: the single Alaska row of the app's table | It is the only Alaska parameter set |
 | `set.seed()` per run before `get_IDF.R` | Reproducible bootstrap CI |
@@ -146,7 +146,7 @@ Questionable app behaviours we reproduce rather than correct:
 
 ## The pipeline
 
-[`ngidf/pipeline.py`](ngidf/pipeline.py) runs the work as 26 **stages**. Each stage writes into
+[`ngidf/pipeline.py`](ngidf/pipeline.py) runs the work as 37 **stages**. Each stage writes into
 `$DATA_ROOT/stages/<stage>/<fingerprint>/` (its `out/`, `logs/`, `job.env`, `stage.json` and `report.json`). The
 **fingerprint** is a hash of exactly what the stage reads: its code files, the content of its inputs, its
 parameters and its environment. A stage whose fingerprint already has a passing report is reused, not run
@@ -168,8 +168,9 @@ raw folder has a `SHA256SUMS`), and `out/` is the stage's own `$DATA_ROOT/stages
 | `inputs` | Check every downloaded source file against the SHA-256 checksums recorded at download; list the read-only forcing archive | `slurm/stages/inputs.sbatch` |
 | `places` | For each place, pick the 1 km defaults cell and the forcing cells with the app's own nearest-cell rules | `slurm/stages/places.sbatch` |
 | `defaults` | Give each place the land cover, LAI and canopy height the app would fill in | `slurm/stages/defaults.sbatch` |
-| `forcing_<dataset>` (11) | Extract hourly WRF/CESM station files for every forcing cell, with H. Yan's unit conversions; compare with H. Yan's files line by line | `slurm/stages/forcing_block.sbatch`, `forcing_assemble.sbatch` |
-| `forcing_Daymet` | Rebuild H. Yan's 3-hourly Daymet station files (Daymet, MetSim, daily WRF wind); compare with H. Yan's files | `slurm/stages/daymet_wind.sbatch`, `daymet_run.sbatch` |
+| `extract_<dataset>` (11) | Read the WRF/CESM 4 km archive (about 30 TB in all) once and keep the raw values of the forcing cells, one file per year. If `FORCING_BLOCKS_SEED` (`config/paths.env`) already holds them for the current cells, link them instead | `slurm/stages/forcing_block.sbatch` |
+| `forcing_<dataset>` (11) | Convert the raw values to hourly station files with H. Yan's unit conversions; compare with H. Yan's files line by line. A conversion change reruns only these | `slurm/stages/forcing_assemble.sbatch` |
+| `forcing_Daymet` | Rebuild H. Yan's 3-hourly Daymet station files (Daymet, MetSim with the cell-mean elevation, daily WRF wind); compare with H. Yan's files | `slurm/stages/daymet_elevation.sbatch`, `daymet_wind.sbatch`, `daymet_run.sbatch` |
 | `dhsvm` | Compile DHSVM from H. Yan's source with H. Yan's makefile (the shipped binary is a Cray build that doesn't run on Chinook) | `slurm/stages/dhsvm.sbatch` |
 | `reference` | Run 5 Interior places on H. Yan's own forcing and defaults, so only our wrapper and build differ from the app. Production runs start only if it passes | `slurm/stages/reference.sbatch` |
 | `runs` | Run the app for every place and dataset: DHSVM, annual maxima, Gumbel fit and bootstrap CI | `slurm/stages/runs.sbatch` |
@@ -199,7 +200,7 @@ $P plan                                                # every stage: done / tod
 $P submit --stage places --wait                        # prepare + sbatch + finalize (manual use)
 $P submit --stage runs; $P finalize --stage runs       # what the Prefect flow calls, waiting in between
 $P retire --stage runs                                 # move a failed attempt aside to run it again
-$P adopt --stage forcing_WRF_historical --source <dir> --note "..."   # reuse outputs made before the pipeline
+$P adopt --stage extract_WRF_historical --source <dir> --note "..."   # reuse outputs made before the pipeline
 $P package --out-dir <dir> --python <python with weasyprint>   # build a QC package (PDF and HTML)
 $P release --name <name>                               # optional: record a release once every stage passed
 ```
@@ -271,7 +272,7 @@ Don't switch the SSH account while a flow run still has jobs in the Slurm queue:
 ### What a run does and how long it takes
 
 The flow downloads fresh copies of the code, asks the pipeline for its plan, submits every stage that is ready
-to Slurm (independent stages, such as the 12 forcing datasets, side by side), waits, runs each stage's checks,
+to Slurm (independent stages, such as the forcing datasets, side by side), waits, runs each stage's checks,
 and repeats until nothing more can run. Then it builds the QC package. Every stage gets a Prefect artifact with
 its checks, whether it ran or was reused, so each flow run is a complete record.
 
@@ -279,8 +280,8 @@ its checks, whether it ran or was reused, so each flow run is a complete record.
 - A full rerun of the ~6,700 production runs takes about an hour on 8 nodes when the queue is quiet.
 - `runs_landcover` takes about 20 minutes for the 5 test places (540 runs on one node). For all places
   (~60,000 runs) it would take about 550 CPU-hours, in array tasks of 800 runs.
-- Places, coverage and QA take a few minutes each. The forcing extraction reads about 30 TB and is almost never
-  rerun.
+- Places, coverage and QA take a few minutes each. The raw forcing extraction (`extract_<dataset>`) reads about
+  30 TB and is almost never rerun; converting it to station files (`forcing_<dataset>`) takes minutes per dataset.
 
 ### Problems we hit, and the fixes
 
@@ -397,10 +398,11 @@ that weren't run are nodata. Precipitation (`P`) is the same for every cover; on
 entry are in `ngidf_places_landcover_inputs.csv`. (A per-place lookup in the metadata is fine for 565 places;
 Phase 2 will need its own design.)
 
-**Provisional, and only 5 places so far.** H. Yan hasn't yet said which LAI and canopy height go with
-an alternate cover. Until then the other covers use a stand-in ([`ngidf/landcover.py`](ngidf/landcover.py)): the
-median LAI and height of that class in H. Yan's Interior table, LAI and height 0 for Open, and the Grass
-values for Moss, which runs as DHSVM class 6 as the app's Moss card does. The live app keeps the cell's own LAI
+**Provisional, and only 5 places so far.** H. Yan's answer (8 Dec 2026) is one regional set of values per class
+(overstory and understory height, maximum LAI and monthly LAI ratios of each layer, with tables for Interior
+Alaska), but the app can't take those yet. Until that is settled the other covers use a stand-in
+([`ngidf/landcover.py`](ngidf/landcover.py)): the median LAI and height of that class in H. Yan's Interior table,
+LAI and height 0 for Open, and the Grass values for Moss, which runs as DHSVM class 6 as the app's Moss card does. The live app keeps the cell's own LAI
 and height when you pick another cover, which can't serve here: half the places are Open (LAI 0, height 0).
 While the rule is a stand-in, the other covers are run only for the 5 reference places (Central, Chena Hot
 Springs, Fairbanks, Salcha and Murphy Dome; `SCOPE = 'reference'`, 540 runs). Switching to `'all'` runs about
@@ -440,7 +442,7 @@ commit, curation commit, place list) and the list of nodata places with the reas
 
 | Phase | What | Fit coverage dimensions |
 |---|---|---|
-| 1B | The same places, run once per land cover. The coverages already have this axis; it waits on H. Yan's LAI and height rule, then `SCOPE = 'all'`. Unrealistic combinations are nodata | `location: 565, land_cover: 10, dataset: 24, variable: 2, duration: 7` |
+| 1B | The same places, run once per land cover. The coverages already have this axis; it waits on the values for a changed cover (H. Yan's regional tables), then `SCOPE = 'all'`. Whether unrealistic combinations are nodata is still to decide (H. Yan leaves it to the users) | `location: 565, land_cover: 10, dataset: 24, variable: 2, duration: 7` |
 | 2A | Every 1 km cell in Alaska, with its default land cover (Alaska Albers grid) | `y: 2035, x: 3727, dataset: 24, variable: 2, duration: 7` |
 | 2B | Every 1 km cell, run once per land cover | `y: 2035, x: 3727, land_cover: 10, dataset: 24, variable: 2, duration: 7` |
 
@@ -471,7 +473,7 @@ https://claude.ai/artifact/CfjChJghKaQ3F4aRMgNwzG (private; ask Josh Paul for ac
 
 ### Give the land-cover scenarios H. Yan's rule
 
-When H. Yan says which LAI and canopy height go with a changed cover: put the rule in
+When the values for a changed cover are settled (H. Yan's regional tables, once the app takes them): put the rule in
 [`ngidf/landcover.py`](ngidf/landcover.py) (`scenario_values`, and `plausible` for combinations that make no
 sense), set `SCOPE = 'all'`, update the land-cover entry in `known_issues.md`, and run the flow. Only
 `runs_landcover`, `coverage` and `qa` rerun (about 550 CPU-hours for `runs_landcover`). Then re-ingest the fit
@@ -493,7 +495,8 @@ When H. Yan updates the app (the soil-temperature DHSVM is expected by the end o
 4. Run the flow.
 
 Only the stages that read the app rerun: app, DHSVM build, reference, runs, runs_landcover, coverage and QA. The
-forcing (about 30 TB of reads) is reused. The app stage reports what changed in H. Yan's code, including
+forcing (about 30 TB of reads) is reused. (The soil-temperature version needs 30 spin-up years in front of each
+forcing series; if that is done in the forcing stages, only `forcing_<dataset>` reruns, not `extract_<dataset>`.) The app stage reports what changed in H. Yan's code, including
 method settings such as the CI level and the `Pixel.CENTER` columns, and the QA report compares the new curves
 with the baseline release.
 
@@ -548,7 +551,7 @@ Large data lives outside the repo, in `DATA_ROOT`:
 
 | Directory | Contents |
 |---|---|
-| `raw/` | Downloaded inputs (place list, NLCD, GLASS LAI, LANDFIRE EVH, Daymet pixels), each with `SHA256SUMS` |
+| `raw/` | Downloaded inputs (place list, NLCD, GLASS LAI, LANDFIRE EVH, Copernicus GLO-90 DEM tiles, Daymet pixels) and H. Yan's data files of 8 Dec 2026 (`raw/hyan_20261208/`), each with `SHA256SUMS` |
 | `stages/<stage>/<fingerprint>/` | Pipeline stage outputs: `out/`, `logs/`, `job.env`, `stage.json`, `report.json`. A retired attempt is moved aside next to it |
 | `packages/<time>_<model>_<run name>/` | One per flow run: the QC package and `rasdaman/` |
 | `releases/<name>/` | Only from `pipeline.py release` (flow parameter `release_name`); none so far |
@@ -556,31 +559,27 @@ Large data lives outside the repo, in `DATA_ROOT`:
 
 ## Status, history and open items
 
-_As of 2026-12-02._
+_As of 2026-12-14._
 
 ### Where things stand
 
-- **Phase 1A** (each place at its default land cover) is on `main` (pull request #2). Release `omega-sakurai-r`
-  (2026-11-24, curation commit `214e001`): every stage passes, with the known warnings in its PDF. Its fit
-  coverage is on Zeus as `ngidf_places_fit`.
-- **Phase 1B** (the `land_cover` axis and the land-cover scenario runs) is pull request #3. Flow run
-  `theta-adib-y` (2026-12-01, commit `a65d64e`) passed with warnings: the 180 runs that stop at 15
-  short-canopy wetland places (as before), and the stand-in LAI and height. Each place's default-land-cover values are
-  identical to `omega-sakurai-r`. Its fit coverage is on Zeus as `ngidf_places_fit_all_landcover`; package:
-  `$DATA_ROOT/packages/20261201_1436_a582a5c_theta-adib-y/`.
+- **Phase 1A and 1B are on `main`** (pull requests #2, #3; documentation #4). Release `omega-sakurai-r`
+  (2026-11-24) is on Zeus as `ngidf_places_fit`; flow run `theta-adib-y` (2026-12-01; the `land_cover` axis,
+  other covers at the 5 reference places) as `ngidf_places_fit_all_landcover`.
+- **Branch `hyan-dec08-updates`** applies H. Yan's answers of 8 Dec 2026: his final height rule and his new
+  defaults table; his LAI tile-edge rule; RH from `Q2` as a mixing ratio (his fix); Daymet with his cell-mean
+  elevation (GLO-90 outside his file), his great-circle wind cell and his RH formula; and the raw WRF/CESM
+  extraction split into its own `extract_<dataset>` stages, seeded from the existing blocks, so the fixes don't
+  read the 30 TB archive again. Each piece was tested on its own against H. Yan's files. Not yet run as a flow;
+  the next flow run redoes defaults, all forcing conversion, the runs, coverage and QA.
 - **Prefect flow:** branch `ng-idf-pipeline`, pushed. It is merged into the prefect repo's `main` once someone
-  other than its author has run the whole flow. Served from tmux as `jdpaul3` on chinook04 (PM2 as `snapdata`,
-  the way SNAP's other flows run, needs a login as `snapdata`; its config is in prefect commit `8c131d7`).
+  other than its author has run the whole flow. Served from tmux as `jdpaul3` on chinook04.
 - All results are **provisional** until H. Yan's soil-temperature DHSVM is out and run.
 
-Not yet confirmed with H. Yan:
-
-- Canopy heights under H. Yan's new rule, until H. Yan republishes the defaults table
-  (`defaults_source = rebuilt_provisional` marks rebuilt places). The LAI rule reproduces the table's `max_LAI`
-  exactly at 98% of its 72,406 cells, and land cover agrees at 97.8%.
-- The DHSVM class, LAI and height H. Yan intends for moss.
-- The elevation H. Yan gave MetSim (the 1 km cell mean of an unknown DEM). This causes a ≤ 0.3% shortwave
-  difference.
+Effects of the branch on the inputs: 56 places change canopy height (wetland places now take the tree height;
+places in H. Yan's table take his new heights) and no place changes land cover; wetland places below DHSVM's
+0.775 m limit drop from 15 to 4 (the treeless ones: Kiwalik, Kongiganak, Nakeen, Newtok); WRF/CESM RH drops by
+about 0.2–0.3 points on average (at most about 1.3).
 
 Tests show that LAI ±0.1 and height ±2 m move the 100-year NG values by at most 1.5% and leave precipitation
 curves unchanged.
@@ -593,33 +592,36 @@ curves unchanged.
   Daymet rebuilt with MetSim); defaults following H. Yan's rules (answers of 18 Nov 2026); ~6,700 model runs
   with the app's code; coverage files and Rasdaman recipes; the fingerprinted pipeline and the Prefect flow, with
   a QC package for H. Yan and colleagues.
-- **Findings raised with H. Yan:** short wetland canopies stop DHSVM (15 of our 34 wetland places; 3,253 of
-  the 4,509 wetland cells in H. Yan's own table under the new height rule); H. Yan's WRF/CESM script
-  zeroes very wet hours on rain-bucket resets (confirmed on 2026-11-30: H. Yan's updated scripts now use the
-  same formula as ours, so our forcing is unchanged; see the known issues).
+- **Findings raised with H. Yan:** short wetland canopies stop DHSVM; H. Yan's WRF/CESM script zeroes very wet
+  hours on rain-bucket resets (fixed by H. Yan on 2026-11-30, the same formula as ours); RH computed from `Q2`
+  with the specific-humidity formula although `Q2` is a mixing ratio (fixed by H. Yan on 2026-12-08).
 - **2026-11-23:** first draft release, `nu5-lhun-expanse` (two coverages).
 - **2026-11-24:** curves stored as their fit (`ngidf_places_fit`), release `omega-sakurai-r`; the flow stops
   after 15 failed Slurm queue checks instead of waiting forever.
 - **2026-11-30 to 12-01:** Phase 1B: the `land_cover` axis, the `runs_landcover` stage and a stand-in LAI and
   height rule, tested at the 5 reference places; the flow downloads fresh code at the start of every run and is
   served from tmux.
+- **2026-12-08:** H. Yan answered the follow-up email: final height rule and new defaults table, LAI details,
+  the humidity fix, the elevation file, Interior tables of values for changed land covers, the spin-up of the
+  soil-temperature DHSVM, and his view on anchoring (apply the NG change to the Daymet NG-IDF, not to Atlas 14).
+  Applied on branch `hyan-dec08-updates` (2026-12-14).
 - **Pilots (not in production):** running all land within 5 km of a town, and anchoring NG to an observed
-  baseline. Both open.
+  baseline.
 
 ### Open items
 
 **Waiting on H. Yan**
 
-- A reply to the follow-up email of 2026-11-24 (the wetland count, the bucket-reset bug, LAI and height for
-  land-cover scenarios, the WRF humidity question, moss, the elevation file, and reference runs at 5 points).
-- LAI and height to use when a place's land cover is changed (needed before curves for other land covers go
-  public; [the task](#give-the-land-cover-scenarios-h-yans-rule)).
-- Wetland canopies below 0.775 m: H. Yan's choice of fix (floor the height at 0.78 m, run as open, or other).
-- The republished defaults table: check our heights against it.
-- Moss: DHSVM class, LAI and height.
+- Values for a changed land cover in the app (his regional tables need per-layer LAI and understory values the
+  app doesn't take yet), and values for regions outside the Interior
+  ([the task](#give-the-land-cover-scenarios-h-yans-rule)).
+- Wetland canopies below 0.775 m: his fix (run them without an overstory) is to come; until then those places
+  are nodata.
+- Moss as a class of its own in the app.
 - The soil-temperature DHSVM (end of 2026): add a model version, rerun everything, compare with the first draft.
-- Reference outputs from H. Yan's app: once they arrive, the reference stage compares them value by value
-  (only that stage reruns).
+  Not yet answered: whether the `Pixel.CENTER` columns or the Alaska snow parameters change.
+- Reference outputs from H. Yan's app (after the model and parameters are final): the reference stage compares
+  them value by value (only that stage reruns).
 
 **Ours**
 
@@ -627,12 +629,13 @@ curves unchanged.
   its metadata, and serve JSON for the web page's plotly charts and a CSV download
   ([docs/using_the_coverages.md](docs/using_the_coverages.md)).
 - Decide whether to ingest `ngidf_places` and `ngidf_places_am` as well.
-- Optional: count the rain-bucket reset hours in our cells (a Slurm job, about 76 GB of reads), if H. Yan
-  asks how often it happens.
 - Merge `ng-idf-pipeline` into the prefect repo's `main` once someone other than its author has run the whole
   flow.
-- Open questions: running the land around each town (zones), forest damping of snowmelt at Juneau, anchoring to
-  an observed baseline (delta method), the Phase 2 wall-to-wall design (1 km; about 18 M DHSVM runs for 2A).
+- Run the branch `hyan-dec08-updates` as a flow, check the package, merge, re-ingest the fit coverage.
+- Compare our WRF/CESM station files with H. Yan's regenerated ones (on NERSC) once we have a copy.
+- Open questions: running the land around each town (zones; H. Yan suggests showing the zone's range and land
+  cover, and a regional mean along rivers), anchoring (H. Yan: apply the NG change to the Daymet NG-IDF, with
+  his "exploratory, not for design" caveat), the Phase 2 wall-to-wall design (1 km; about 18 M DHSVM runs for 2A).
 
 ## Glossary
 

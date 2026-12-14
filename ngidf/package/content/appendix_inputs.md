@@ -76,7 +76,7 @@ For each Alaska place: the SNAP API place ID (for example `AK124`), the name, la
 | File | `raw/nlcd_2016_ak/NLCD_2016_Land_Cover_AK_20200724.img` (from `NLCD_2016_Land_Cover_AK_20200724.zip`) |
 | Resolution | 30 m |
 | Checksum | `raw/nlcd_2016_ak/SHA256SUMS`, re-checked by the `inputs` stage |
-| Author's table | `static/gridcell_current_lulc.csv` in the app: 72,406 Interior Alaska 1 km cells, columns `dominant_LULC`, `max_LAI`, `mean_height_m` |
+| Author's table | `gridcell_current_lulc.csv`, the version the author sent on 8 Dec 2026 (`raw/hyan_20261208/`; it replaces `static/gridcell_current_lulc.csv` of the pinned app, which was made with his earlier height rule): 72,406 Interior Alaska 1 km cells, columns `dominant_LULC`, `max_LAI`, `mean_height_m` |
 
 The author named NLCD 2016 as his land-cover source (H. Yan, Oct 2026).
 
@@ -122,7 +122,7 @@ A place with unavailable land cover has no LAI or canopy height either. It is no
 
 ### When the author's own table is used instead
 
-If the place's defaults cell is one of the 72,406 cells of the author's table, we use his `dominant_LULC` and `max_LAI` for that cell unchanged, as the app fills them in (`defaults_source = author_table`). The height comes from the author's new height rule (A.4), not from his table: the table's heights were made with his earlier rule, and he will republish them. Our rebuilt land cover and LAI are still computed for these places, as a check only (`rebuilt_*` columns). All other places use the rebuild (`defaults_source = rebuilt_provisional`).
+If the place's defaults cell is one of the 72,406 cells of the author's table, we use his `dominant_LULC`, `max_LAI` and `mean_height_m` for that cell unchanged, as the app fills them in (`defaults_source = author_table`). Our rebuilt land cover, LAI and height are still computed for these places, as a check only (`rebuilt_*` and `rule_height_m` columns). All other places use the rebuild (`defaults_source = rebuilt_provisional`).
 
 ### Result in this run
 
@@ -133,7 +133,7 @@ If the place's defaults cell is one of the 72,406 cells of the author's table, w
 - **NLCD 2016, not another land-cover map.** The author named it. We also tested NALCMS 2015. It fits about as well (97.7%), but it has no pasture class, and the author's table has pasture cells. NLCD is the source.
 - **Map each pixel to a label first, then take the majority.** This matches the author's table at 97.8%. Taking the majority NLCD class first and mapping it afterwards matches at 97.1%. The author described his method as: count the 30 m pixels in the cell, group them into the app's classes, and take the dominant class (H. Yan, Nov 2026). That is the rule we use.
 - **The Daymet 1 km grid.** The author's table lies on it exactly: every cell centre is on the Daymet lattice. For point runs the author uses this 1 km table for Daymet, WRF and CESM alike, so that differences between datasets come only from the weather (H. Yan, Nov 2026). We do the same.
-- **Lichens and moss form the "Moss" class.** The author confirmed that NLCD classes 73 and 74 are grouped as "Moss", class 10 on the app's web page (H. Yan, Nov 2026). Moss competes for the majority like any other class. The app's `LULC_TO_DHSVM_CODE` has no moss entry; the web page's Moss card sends DHSVM code 6 (grass), so we use 6. Its LAI and height come from the same rules as other non-forest covers (A.3, A.4). The author has not confirmed the code, LAI or height for moss, so moss places are provisional and the `defaults` stage flags them (see [section 4](#issues)). Lichen and moss pixels are rare in the cells of the author's Interior table (at most 3% of a cell).
+- **Lichens and moss form the "Moss" class.** The author confirmed that NLCD classes 73 and 74 are grouped as "Moss", class 10 on the app's web page (H. Yan, Nov 2026). Moss competes for the majority like any other class. The app's `LULC_TO_DHSVM_CODE` has no moss entry; the web page's Moss card sends DHSVM code 6 (grass), so we use 6. Its LAI and height come from the same rules as other non-forest covers (A.3, A.4). The author says moss runs like any other understory-only class and will add it to the app (8 Dec 2026); until then moss places are provisional and the `defaults` stage flags them (see [section 4](#issues)). Lichen and moss pixels are rare in the cells of the author's Interior table (at most 3% of a cell).
 
 ### Where in the code
 
@@ -163,24 +163,22 @@ One number per place, `max_LAI`: the overstory LAI the app puts in the DHSVM con
 
 <!-- dynamic: rule from scripts/defaults/cell_lai.py docstring -->
 
-The author's method (H. Yan, Nov 2026):
+The author's method (H. Yan, 18 Nov and 8 Dec 2026):
 
-1. Project the centre of the place's 1 km cell (its latitude and longitude) to the GLASS grid (MODIS sinusoidal projection).
-2. Take the four points 250 m east or west and 250 m north or south of the centre, in that projection, and the 500 m pixel under each point.
-3. For each 8-day composite, average the valid values of these four pixels.
-4. Average the composites within each calendar month. A composite belongs to the month of its first day.
-5. `max_LAI` is the largest of the 12 monthly means. Round to 2 decimals, as in the author's table.
-
-No-data values (255) are skipped in both averages.
+1. Project the centre of the place's 1 km cell (its latitude and longitude) to the GLASS grid (MODIS sinusoidal projection). The MODIS tile is the one that holds the centre.
+2. Take the four points 250 m east or west and 250 m north or south of the centre, in that projection, and the 500 m pixel under each point. A point that falls outside the centre's tile takes the tile's edge pixel; it is not read from the neighbouring tile.
+3. Raw values above 100 (LAI above 10, including the no-data value 255) are missing. For each 8-day composite, average the valid values of the four pixels.
+4. Average the composites within each calendar month. A composite belongs to the month of the date in its file name, its first day.
+5. Multiply by 0.1. `max_LAI` is the largest of the 12 monthly means, rounded to 2 decimals as in the author's table.
 
 ### Result in this run
 
-The `defaults` stage applies this rule to every cell of the author's table and compares it with his `max_LAI`; the check `LAI rule reproduces the author's table (max_LAI, all cells)` in A.2's results gives the agreement.
+The `defaults` stage applies this rule to every cell of the author's table and compares it with his `max_LAI` at his vegetated cells (his Open cells have LAI 0); the check `LAI rule reproduces the author's table (max_LAI, all vegetated cells)` in A.2's results gives the agreement.
 
 ### Decisions and why
 
-- **The projection of the ±250 m offsets.** The author did not say in which projection the four points are placed. Placed in the GLASS projection, the rule reproduces his `max_LAI` exactly (to 2 decimals) at 98% of his 72,406 cells and within 0.01 at 99.99%. Placed in the Daymet projection, only 9% agree, although the mean is the same: points 250 m from the centre lie close to pixel edges, so the projection decides which pixels are picked. The remaining differences of 0.01 are values that fall exactly halfway (x.xx5), which rounding sends one way or the other depending on the order of the arithmetic. A handful of larger differences (up to 0.18) lie on one MODIS tile edge.
-- **The month of a composite.** Not stated by the author. Assigning each composite to the month of its first day fits best. The month of its middle day fits almost as well. Splitting each composite between months by its days fits much worse (25% exact).
+- **The projection of the ±250 m offsets.** At first the author did not say in which projection the four points are placed; we found that the GLASS projection reproduces his table and the Daymet projection does not (only 9% agree, although the mean is the same: points 250 m from the centre lie close to pixel edges, so the projection decides which pixels are picked). He then confirmed the GLASS projection, the tile-edge rule and the order of the steps (8 Dec 2026). With all three, the rule reproduces his `max_LAI` exactly at every one of his 61,690 vegetated cells. (Values that fall exactly halfway, x.xx5, round correctly only if the order of the arithmetic is his and the numbers are read back from text exactly; the code does both.)
+- **The month of a composite.** The month of its first day, as the author confirmed. It also fit best before he did: the month of the middle day fits almost as well; splitting each composite between months by its days fits much worse (25% exact).
 - **An earlier rule.** Before the author described his method we used the largest 8-day mean of all 500 m pixels in the cell. That rule ran about 0.10 high.
 - **Why LAI matters little.** In a sensitivity test at 3 Interior places (evergreen, shrub, deciduous; WRF historical), changing LAI by ±0.1 changed the 100-year NG depth by at most 0.4% at every duration (1 to 72 h). Precipitation curves do not depend on LAI at all.
 
@@ -222,21 +220,21 @@ One number per place, `mean_height_m`: the overstory height the app puts in the 
    | 301–399 | Herb | (code − 300) / 10 m; 310 ("≥ 1 m") gives 1.0 m |
    | 100 (sparse vegetation) and all non-vegetated codes | | excluded |
 
-3. Average the heights of the pixels of the life forms the cell's land cover uses. This is the author's **new rule** (H. Yan, Nov 2026); his current table was made with an **earlier rule**, described under "Decisions and why" below:
-   - forest covers (evergreen, deciduous, mixed): the **tree** pixels;
-   - all other vegetated covers (shrub, grass, moss, crop, pasture and **wetland**): the **shrub and herb** pixels;
-   - Open: no height.
+3. Average the heights of the pixels of the life forms the cell's land cover uses. This is the author's **final rule** (H. Yan, 8 Dec 2026); the table in the pinned app was made with an **earlier rule**, described under "Decisions and why" below:
+   - evergreen, deciduous, mixed and **wetland**: the **tree** pixels;
+   - shrub, grass, moss, crop and pasture: the **shrub and herb** pixels;
+   - Open: height 0 (and LAI 0).
 
-   If the cell has no pixel of those life forms, the height is missing, and the app's rule makes the place Open (A.2, step 7). The `defaults` stage flags such places.
+   If the cell has no pixel of that life form, the mean of the other life form is used. If it has no EVH vegetation pixel at all, the height is missing, and the app's rule makes the place Open (A.2, step 7). The `defaults` stage flags such places.
 4. Round to 2 decimals.
 5. Before the run, the height goes through the same rounding as the app's web form: metres → feet at 2 decimals → back to metres (× 0.3048).
 
 ### Decisions and why
 
 - **Decoding.** The author confirmed this decoding, including 230 → 3.0 m and 310 → 1.0 m, and the exclusion of sparse and non-vegetated codes (H. Yan, Nov 2026). The missing-height rule reproduces his table: a cell has no height exactly where it has no vegetated EVH pixel (99.6% agreement).
-- **The author's earlier rule (used for his current table).** The heights in the table the app ships ignore the land cover: each cell's `mean_height_m` is the average of two numbers, the mean height of its tree pixels and the mean height of its shrub pixels. We reproduce his table with this earlier rule to a median difference of 0.06 m, with no bias where a cell has both life forms. This confirms that we decode EVH and count pixels the same way he does. We use the earlier rule only for this check.
-- **The author's new rule (step 3, the one we use).** The author replaced the earlier rule because NLCD and LANDFIRE classify independently: an NLCD shrub pixel can be a LANDFIRE tree pixel, so the life forms averaged should follow the cell's land cover (H. Yan, Nov 2026). He will republish his table with the new rule. We apply it to all places, including those whose land cover and LAI come from his table. Until his republished table confirms it, the heights are provisional. Compared with his current table, the new rule makes forest canopies taller and shrub and wetland canopies shorter.
-- **The DHSVM 0.775 m limit for wetland.** The app runs Wetland as a tree overstory over an understory. For the Alaska vegetation cluster the understory is 0.51 m tall and the trunk space is 0.5 of the overstory height. DHSVM's wind-profile code (`CalcAerodynamic.c`, error 48 "Trunk space height below 'center' of lower boundary") then needs an overstory height of at least (0.13 + 0.63) × 0.51 m / 0.5 = 0.775 m. Below that, DHSVM stops and the app returns no curve. This also happens in the author's app: 54 of the 4,509 wetland cells in his own table are below 0.775 m. Because wetland heights come from shrub and herb pixels only, many wetland places are below the limit and have no curves; the `defaults` check names them (see [section 4](#issues)).
+- **The author's earlier rule (used for the table in the pinned app).** The heights in that table ignore the land cover: each cell's `mean_height_m` is the average of two numbers, the mean height of its tree pixels and the mean height of its shrub pixels. We reproduce his table with this earlier rule to a median difference of 0.06 m, with no bias where a cell has both life forms. This confirms that we decode EVH and count pixels the same way he does. We use the earlier rule only for this check.
+- **The author's final rule (step 3, the one we use).** The author replaced the earlier rule because NLCD and LANDFIRE classify independently: an NLCD shrub pixel can be a LANDFIRE tree pixel, so the life forms averaged should follow the cell's land cover (H. Yan, Nov 2026). His final version (8 Dec 2026) puts wetland with the tree covers and falls back to the other life form when a cell has none of its own; he republished his table with it. Over all his vegetated cells our heights agree with his to a median of a few centimetres (check `height rule reproduces the author's table` in A.2's results); the differences come from which 30 m pixels count as inside a 1 km cell. A wetland cell's height then depends on whether it has any tree pixel at all, so a few tree pixels near the cell edge can make it short in one count and tall in the other.
+- **The DHSVM 0.775 m limit for wetland.** The app runs Wetland as a tree overstory over an understory. For the Alaska vegetation cluster the understory is 0.51 m tall and the trunk space is 0.5 of the overstory height. DHSVM's wind-profile code (`CalcAerodynamic.c`, error 48 "Trunk space height below 'center' of lower boundary") then needs an overstory height of at least (0.13 + 0.63) × 0.51 m / 0.5 = 0.775 m. Below that, DHSVM stops and the app returns no curve. This also happens in the author's app: 54 of the 4,509 wetland cells in his table are below 0.775 m. Under the final rule only wetland places without any tree pixel are below the limit; they have no curves, and the `defaults` check names them (see [section 4](#issues)). The author's fix, to run such cells without an overstory, is not in the app yet.
 - **Sensitivity.** In the sensitivity test (A.3), changing height by ±2 m changed the 100-year NG depth by at most 1.5% (1 to 72 h). The author's new rule changes some heights by much more than that (forest canopies become several metres taller), so its effect on NG can be larger. Precipitation curves do not depend on height.
 
 ### Where in the code
@@ -272,8 +270,8 @@ Eleven variables at each place's 4 km cell, every hour: `T2`, `U10`, `V10`, `Q2`
 
 ### How it is processed
 
-1. **Read once.** One Slurm task per dataset and year reads each daily file once and keeps only the 546 cells of our places, as stored (float32). Each task also reads the last file of the year before, so the rain series is continuous across years.
-2. **Convert to DHSVM fields** with the author's formulas, in float32 arithmetic as in his files:
+1. **Read once** (stages `extract_<dataset>`). One Slurm task per dataset and year reads each daily file once and keeps only the 546 cells of our places, as stored (float32). Each task also reads the last file of the year before, so the rain series is continuous across years.
+2. **Convert to DHSVM fields** (stages `forcing_<dataset>`) with the author's formulas, in float32 arithmetic as in his files:
 
    <!-- dynamic: formulas from ngidf/forcing.py module docstring and convert(); UTC_OFFSET_H, BUCKET_MM -->
 
@@ -281,16 +279,16 @@ Eleven variables at each place's 4 km cell, every hour: `T2`, `U10`, `V10`, `Q2`
    |---|---|---|
    | Air temperature T | T2 − 273.15 | °C |
    | Wind speed W | √(U10² + V10²) | m/s |
-   | Relative humidity RH | min(100 · e / es, 99.99), with e = Q2 · PSFC / (0.622 + 0.378 · Q2) and es = 611.2 · exp(17.67 · T / (T + 243.5)) (Bolton) | % |
+   | Relative humidity RH | min(100 · e / es, 99.99), with e = Q2 · PSFC / (0.622 + Q2) and es = 611.2 · exp(17.67 · T / (T + 243.5)) (Bolton) | % |
    | Shortwave SW | SWDNB | W/m² |
    | Longwave LW | GLW | W/m² |
-   | Precipitation P | hourly difference of RAINC + RAINNC + 100 · (I_RAINC + I_RAINNC); mm → m | m per hour |
+   | Precipitation P | hourly difference of RAINC + RAINNC + 100 · (I_RAINC + I_RAINNC), negative steps set to 0; mm → m | m per hour |
 
    T, W, RH, SW and LW are rounded to 4 decimals. The first hour of each series has P = 0.
 3. **Leap days (CESM only).** CESM uses a 365-day calendar. For each leap year we insert 29 February, hours 00 to 23 **UTC**, as the mean of the rounded 28 February and 1 March values at the same hour, with P = 0. This is done before the time shift, as the author does.
 4. **Time zone.** Shift UTC to Alaska local standard time, UTC − 9 h, with no daylight saving. Each series then runs from 31 May 16:00 to 30 Sep 15:00 local (283,440 hours). The DHSVM run starts on 1 June 00:00.
 5. **Write** one text station file per cell in the author's format: `MM/DD/YYYY-HH T W RH SW LW P`, six decimals.
-6. **Validate** against the author's station files for every cell both sets have (49 of our 546 cells; all 283,440 hours). Tolerance is the last printed digit: 0.0001 for T, W, RH, SW and LW, and 0.000001 m (0.001 mm) for P.
+6. **Validate** against the author's station files for every cell both sets have (49 of our 546 cells; all 283,440 hours). Tolerance is the last printed digit: 0.0001 for T, W, RH, SW and LW, and 0.000001 m (0.001 mm) for P. Our copy of his files was made before his humidity fix, so RH is also recomputed from the same raw values with his earlier formula (e = Q2 · PSFC / (0.622 + 0.378 · Q2)) and compared with his files; the check also reports how much the fix changes RH.
 
 ### Result in this run
 
@@ -299,15 +297,15 @@ Eleven variables at each place's 4 km cell, every hour: `T2`, `U10`, `V10`, `Q2`
 ### Decisions and why
 
 - **Extract only the cells we need, in memory.** Writing station files for the whole grid would take about 10 TB. Each variable is stored as a full-grid slab per hour, so a file has to be read whole anyway; we keep only the 546 cells.
-- **Humidity formula.** The author's RH treats `Q2` as specific humidity and uses the Bolton saturation formula, capped at 99.99%. We found this by matching his files, and then confirmed it in his scripts (Nov 2026). The archive labels `Q2` "QV at 2 M", a water-vapour mixing ratio. For a mixing ratio the denominator would be 0.622 + Q2. We keep the author's formula. The difference is up to about 1 percentage point of RH.
+- **Humidity formula.** The author's RH treated `Q2` as specific humidity (denominator 0.622 + 0.378 · Q2), with the Bolton saturation formula, capped at 99.99%. The archive labels `Q2` "QV at 2 M", a water-vapour mixing ratio, for which the denominator is 0.622 + Q2. We raised this; the author confirmed it as a bug and fixed his scripts and files (8 Dec 2026). We use the fixed formula. It lowers RH by about 0.2–0.3 percentage points on average and at most about 1.3.
 - **Leap-day order.** Inserting 29 February before the shift to local time reproduces the author's CESM files hour for hour. Doing it after the shift does not: then 28 and 29 February, 15:00 to 23:00 local, differ in every leap year.
-- **Rain from the bucket counters.** WRF stores accumulated rain in mm and empties its 100 mm "bucket" when it fills, counting each reset in `I_RAINC`/`I_RAINNC`. Adding back 100 mm per counted reset gives the true accumulation, and its hourly difference is the true hourly rain. The author's scripts instead add 100 mm only when the hourly difference is below −50 mm, and set negative values to 0. On a reset hour with 50 mm or more of rain in one component this sets the hour to 0. We keep the bucket counters, which give the correct amount. This differs from the author's files on such hours only (see [section 4](#issues)). None of our 49 shared cells has such an hour.
+- **Rain from the bucket counters.** WRF stores accumulated rain in mm and empties its 100 mm "bucket" when it fills, counting each reset in `I_RAINC`/`I_RAINNC`. Adding back 100 mm per counted reset gives the true accumulation, and its hourly difference is the true hourly rain. The author's earlier scripts instead added 100 mm only when the hourly difference was below −50 mm, which set a reset hour with 50 mm or more of rain in one component to 0. He has since switched to the bucket counters too (30 Nov 2026), and sets negative steps to 0, as we do. Our copy of his files is from before, so it differs from ours on such hours only (see [section 4](#issues)). None of our 49 shared cells has such an hour.
 - **Fixed UTC − 9 h.** As in the author's files.
 - **The forcing cell's terrain height is not used.** WRF and CESM terrain heights differ by up to 88 m at our cells, but the app never uses the forcing cell's elevation, so this has no effect.
 
 ### Where in the code
 
-`ngidf/forcing.py` (`block`, `assemble`, `validate`; formulas in the module docstring and `convert`), `slurm/stages/forcing_block.sbatch`, `slurm/stages/forcing_assemble.sbatch`; stages `forcing_<dataset>` in `ngidf/pipeline.py`. The station files in use were produced on 17 Nov 2026 and adopted by the pipeline (see [section 4](#issues)).
+`ngidf/forcing_extract.py` (`block`, `check`), `slurm/stages/forcing_block.sbatch`; `ngidf/forcing.py` (`assemble`, `validate`; formulas in the module docstring and `convert`), `slurm/stages/forcing_assemble.sbatch`; stages `extract_<dataset>` and `forcing_<dataset>` in `ngidf/pipeline.py`. The raw values in use were extracted on 17 Nov 2026 and adopted by the pipeline (see [section 4](#issues)).
 
 ---
 
@@ -322,11 +320,12 @@ Eleven variables at each place's 4 km cell, every hour: `T2`, `U10`, `V10`, `Q2`
 | Files | `raw/daymet_v4_pixels/pix_<lat>_<lon>.csv`, one per Daymet forcing cell (561 used) |
 | Wind | WRF_historical hourly `U10`, `V10` from the archive in A.5 |
 | Author's files | `/import/beegfs/CMIP6/arctic-cmip6/NG-IDL/dhsvm_daymet_3hour/`: 72,406 Interior cells; used only to validate ours |
+| Elevation | The author's `daymet_1km_mean_elevation.csv` (`raw/hyan_20261208/`, 8 Dec 2026; the 72,406 Interior cells), and the Copernicus GLO-90 DEM (`raw/glo90_dem/`, 1° tiles from the public AWS bucket) for the other cells |
 | Disaggregation | MetSim 2.4.4 (MTCLIM), conda env from `config/metsim_environment.lock.txt` |
 
 ### What we use from it
 
-Daily precipitation (`prcp`), maximum and minimum temperature (`tmax`, `tmin`), and the cell elevation from the file header. The author uses only `prcp`, `tmax` and `tmin` (H. Yan, Nov 2026). The run period is 1 Jun 1989 00:00 to 30 Sep 2021 21:00, at 3-hour steps.
+Daily precipitation (`prcp`), maximum and minimum temperature (`tmax`, `tmin`). The author uses only these (H. Yan, Nov 2026). The run period is 1 Jun 1989 00:00 to 30 Sep 2021 21:00, at 3-hour steps.
 
 ### How it is processed
 
@@ -334,11 +333,12 @@ Daily precipitation (`prcp`), maximum and minimum temperature (`tmax`, `tmin`), 
 
 1. **Download** the Daymet series for each place's Daymet cell (A.1).
 2. **Fill missing days.** Daymet drops 31 December in leap years. That day gets P = 0, and tmax and tmin are interpolated (the mean of 30 December and 1 January).
-3. **Daily wind.** Find the 4 km WRF cell nearest the Daymet cell with the app's unscaled-degree rule over the full WRF grid. For each day, average that cell's hourly wind speed (√(U10² + V10²), each hour rounded to 4 decimals) over the WRF_historical file of that date (01:00 to 00:00 UTC).
-4. **Disaggregate with MetSim** to 3-hour steps. Settings: `time_step = 180` min, `prec_type = uniform` (daily rain spread evenly over the eight steps), all other settings at their defaults (local solar time). Elevation = the Daymet pixel elevation. The 90 days before 1 June 1989 are the MetSim state.
-5. **Humidity.** RH = min(100 · e / es, 99.99), with e = MetSim vapour pressure and es from the Bolton formula as in A.5. MetSim's own RH is not used: it adds an ice correction below 0 °C and comes out about 5 points higher in winter.
-6. **Write** station files in the author's format (`MM/DD/YYYY-HH T W RH SW LW P`), values rounded to 4 decimals (P in m, 6 decimals).
-7. **Validate** against the author's files for the 50 cells both sets have (all 94,480 steps).
+3. **Daily wind.** Find the 4 km WRF cell nearest the Daymet cell by great-circle distance over the full WRF grid, as the author's script does. For each day, average that cell's hourly wind speed (√(U10² + V10²), each hour rounded to 4 decimals) over the WRF_historical file of that date (01:00 to 00:00 UTC).
+4. **Elevation.** The mean elevation of the 1 km cell: the author's value where his file has the cell, otherwise the mean of the GLO-90 pixels whose centres lie within 0.5 km of the cell centre (north-south and east-west).
+5. **Disaggregate with MetSim** to 3-hour steps. Settings: `time_step = 180` min, `prec_type = uniform` (daily rain spread evenly over the eight steps), all other settings at their defaults (local solar time), with the elevation of step 4. The 90 days before 1 June 1989 are the MetSim state.
+6. **Humidity.** As in the author's script, in MetSim's float32: e = q · p / (0.622 + 0.378 · q) from MetSim's specific humidity q and air pressure p (hPa), es = 6.112 · exp(17.67 · T / (T + 243.5)) (Bolton), RH = min(100 · e / es, 99.99). MetSim's own RH is not used: it adds an ice correction below 0 °C and comes out about 5 points higher in winter.
+7. **Write** station files in the author's format (`MM/DD/YYYY-HH T W RH SW LW P`), values rounded to 4 decimals (P in m, 6 decimals).
+8. **Validate** against the author's files for the 50 cells both sets have (all 94,480 steps).
 
 ### Result in this run
 
@@ -347,16 +347,15 @@ Daily precipitation (`prcp`), maximum and minimum temperature (`tmax`, `tmin`), 
 ### Decisions and why
 
 - **Reproduce the author's recipe rather than use his files.** His files cover the 72,406 Interior cells only. We first rebuilt the recipe from his files, then checked it against the scripts he sent (Nov 2026). They agree on: Daymet `prcp`/`tmax`/`tmin` only; MetSim with a 180-minute step and default settings otherwise (uniform precipitation, no UTC offset); 90 days of state; daily wind as the mean of the hourly WRF file; missing Daymet days filled with P = 0 and interpolated temperature; RH from MetSim humidity with the Bolton formula, capped at 99.99%.
-- **Three known differences from his scripts remain** (all in [section 4](#issues)):
-  - *Wind cell.* His script picks the WRF cell that is nearest on the globe (great-circle). Ours uses the app's unscaled-degree rule. For 48 of our 561 Daymet cells the two rules pick different WRF cells. This explains all 5 wind mismatches among the 50 shared cells.
-  - *Elevation.* MetSim computes radiation and humidity from elevation. His script uses the mean elevation of each 1 km cell from a file we do not have (`daymet_1km_mean_elevation.csv`). We use the Daymet pixel elevation. This explains the small SW, LW and RH differences: the SW difference at each shared cell corresponds to an elevation difference of −60 to +90 m.
-  - *Days with tmax below tmin.* His script swaps tmax and tmin on such days before MetSim. Ours does not. None of the 561 Daymet series we downloaded has such a day between 3 Mar 1989 and 30 Sep 2021, so the swap would not change our inputs.
+- **Wind cell, elevation and humidity as in his scripts** (since 14 Dec 2026). Before, we used the app's unscaled-degree rule for the wind cell (a different cell for 48 of our 561 Daymet cells), the Daymet pixel elevation (−60 to +90 m from his) and MetSim's vapour pressure for RH (about 0.006% higher than his RH from specific humidity). With his rules, our files match his at every variable to the last printed digit (tested at 8 shared cells).
+- **The DEM outside his file.** His elevations come from a 90 m DEM from OpenTopography (H. Yan, Dec 2026). North of 60° N the only global 90 m DEM there is Copernicus GLO-90, and the mean of its pixels within 0.5 km of the cell centre matches his values without bias (median difference about 0.1–0.2 m over his cells). It is not exact, so for his cells we use his values.
+- **Days with tmax below tmin.** His script swaps tmax and tmin on such days before MetSim. Ours does not. None of the 561 Daymet series we downloaded has such a day between 3 Mar 1989 and 30 Sep 2021, so the swap would not change our inputs.
 - **Wind from WRF_historical**, as the author does, because Daymet has no wind.
 - **Durations.** The app fits only the 24, 48 and 72 h durations for Daymet, because sub-daily timing comes from MetSim's uniform spreading, not from observations. The 1 to 12 h durations are nodata for Daymet.
 
 ### Where in the code
 
-`ngidf/daymet_forcing.py` (`wind`, `run`, `validate`), `scripts/daymet/fetch_daymet_pixels.py` (download), `slurm/stages/daymet_wind.sbatch`, `slurm/stages/daymet_run.sbatch`; stage `forcing_Daymet` in `ngidf/pipeline.py`. The recipe was worked out with `scripts/daymet/metsim_probe.py`.
+`ngidf/daymet_forcing.py` (`wind`, `run`, `validate`), `scripts/daymet/cell_elevation.py` (elevation), `scripts/daymet/fetch_daymet_pixels.py` and `scripts/daymet/fetch_glo90.py` (downloads), `slurm/stages/daymet_elevation.sbatch`, `slurm/stages/daymet_wind.sbatch`, `slurm/stages/daymet_run.sbatch`; stage `forcing_Daymet` in `ngidf/pipeline.py`. The recipe was worked out with `scripts/daymet/metsim_probe.py`.
 
 ---
 
