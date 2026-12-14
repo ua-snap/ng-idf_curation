@@ -1,17 +1,19 @@
 """max_LAI for arbitrary Daymet 1 km cells from GLASS LAI 2016 (V60, MODIS, 500 m, 8-day).
 
-The author's method (H. Yan, email of 18 Nov 2026):
-  1. for each 8-day composite, average the four 500 m pixels sampled at +-250 m from the
-     1 km cell centre. The offsets are in the GLASS (MODIS sinusoidal) projection: the cell
-     centre's latitude and longitude are projected, then (x +- 250, y +- 250) picks the pixels.
-     This reproduces his max_LAI exactly at 98% of his 72,406 cells; offsets in the Daymet
-     projection agree at only 9%, because points 250 m from the centre lie near pixel edges;
-  2. average the composites within each calendar month;
-  3. max_LAI = the largest of the 12 monthly means.
-Fill values (255) are skipped in both averages.
+H. Yan's method (emails of 18 Nov and 8 Dec 2026):
+  1. the MODIS tile is the one that holds the 1 km cell centre. The centre's latitude and longitude
+     are projected to the tile's sinusoidal projection and offset by (x +- 250 m, y +- 250 m); each of
+     the four points takes the 500 m pixel it falls in. A point that falls outside the centre's tile
+     is clamped to the tile's edge pixel, not read from the neighbouring tile;
+  2. raw values above 100 (LAI above 10, including the 255 fill value) are missing;
+  3. for each 8-day composite, the mean of the four pixels (missing ones skipped);
+  4. for each calendar month, the mean of the composites whose filename date (their first day,
+     .AYYYYDDD.) is in that month (missing ones skipped);
+  5. x 0.1, and max_LAI = the largest of the 12 monthly means (his table rounds to 2 dp).
+Offsets in the Daymet projection instead of the sinusoidal one agree with his table at only 9% of
+cells, because points 250 m from the centre lie near pixel edges.
 
-Which month an 8-day composite belongs to is not stated. Three readings are written:
-  lai_start  composite in the month of its first day (the default, `lai`)
+Two other month readings are written for comparison:
   lai_mid    composite in the month of its middle day (first day + 3.5 days)
   lai_days   each composite weighted by its days in each month
 The per-composite cell means are saved too (<out_csv>.composites.npz) for checking.
@@ -46,35 +48,41 @@ for f in files:
 doys = sorted({d for v in by_tile.values() for d, _ in v})
 S = np.zeros((len(doys), n))
 C = np.zeros((len(doys), n))
+assigned = np.zeros(n, bool)  # each cell is read from one tile: the one holding its centre
 found = np.zeros((n, 4), bool)
 for tile, items in sorted(by_tile.items()):
     items.sort()
     with rasterio.open(SUBDATASET.format(items[0][1])) as src:
         tr, crs, H, W = src.transform, src.crs, src.height, src.width
-    # cell centres (the cells' latitude, longitude) in the tile's projection, then the four points
+    # cell centres (the cells' latitude, longitude) in the tile's projection
     sx, sy = Transformer.from_crs("EPSG:4326", crs, always_xy=True).transform(cells.longitude.values,
                                                                               cells.latitude.values)
-    sx, sy = (sx[:, None] + OFFSET_X).ravel(), (sy[:, None] + OFFSET_Y).ravel()
-    col, row = ~tr * (sx, sy)
-    col, row = np.floor(col).astype(np.int64), np.floor(row).astype(np.int64)
-    inside = np.isfinite(sx) & (col >= 0) & (col < W) & (row >= 0) & (row < H)
-    inside &= ~found.ravel()  # a point on a tile edge is taken from the first tile only
-    if not inside.any():
+    ccol, crow = ~tr * (sx, sy)
+    mine = np.isfinite(sx) & ~assigned
+    with np.errstate(invalid="ignore"):
+        mine &= (np.floor(ccol) >= 0) & (np.floor(ccol) < W) & (np.floor(crow) >= 0) & (np.floor(crow) < H)
+    if not mine.any():
         continue
-    found.ravel()[inside] = True
-    pts = np.flatnonzero(inside)
-    cid = pts // 4
-    flat = row[pts] * W + col[pts]
-    print(tile, "sample points:", len(pts), "cells:", len(np.unique(cid)), flush=True)
+    assigned |= mine
+    cid = np.repeat(np.flatnonzero(mine), 4)
+    px = (sx[mine][:, None] + OFFSET_X).ravel()
+    py = (sy[mine][:, None] + OFFSET_Y).ravel()
+    col, row = ~tr * (px, py)
+    # a point beyond the centre's tile takes the tile's edge pixel
+    col = np.clip(np.floor(col).astype(np.int64), 0, W - 1)
+    row = np.clip(np.floor(row).astype(np.int64), 0, H - 1)
+    found[mine] = True
+    flat = row * W + col
+    print(tile, "cells:", int(mine.sum()), flush=True)
     for doy, f in items:
         with rasterio.open(SUBDATASET.format(f)) as src:
             a = src.read(1).ravel()[flat].astype(np.float64)
-        good = a != 255
+        good = a <= 100  # above 100 (LAI 10) is missing, including the 255 fill value
         t = doys.index(doy)
-        S[t] += np.bincount(cid[good], a[good] * 0.1, minlength=n)
+        S[t] += np.bincount(cid[good], a[good], minlength=n)  # raw values; x 0.1 after the averaging
         C[t] += np.bincount(cid[good], minlength=n)
 with np.errstate(invalid="ignore", divide="ignore"):
-    comp = np.where(C > 0, S / C, np.nan)  # (composite, cell)
+    comp = np.where(C > 0, S / C, np.nan)  # (composite, cell), raw GLASS units (LAI x 10)
 
 # month membership of each composite, (composite, 12) weights
 start = [dt.date(YEAR, 1, 1) + dt.timedelta(days=d - 1) for d in doys]
@@ -99,7 +107,7 @@ def max_monthly(w):
         monthly = np.where(den > 0, num / den, np.nan)
     out = np.full(n, np.nan)
     has = np.isfinite(monthly).any(axis=0)
-    out[has] = np.nanmax(monthly[:, has], axis=0)
+    out[has] = np.nanmax(monthly[:, has] * 0.1, axis=0)  # x 0.1 per month, then the largest month
     return out
 
 
@@ -111,6 +119,6 @@ out["lai"] = out.lai_start
 out["sample_points_found"] = found.sum(axis=1)
 out["composites_with_data"] = np.isfinite(comp).sum(axis=0)
 out.to_csv(out_csv, index=False)
-np.savez_compressed(f"{out_csv}.composites.npz", doy=np.array(doys), lai=comp.astype(np.float32),
+np.savez_compressed(f"{out_csv}.composites.npz", doy=np.array(doys), lai=(comp * 0.1).astype(np.float32),
                     lat=cells.latitude.values, lon=cells.longitude.values)
 print("cells with LAI:", int(np.isfinite(out.lai).sum()), "of", n)

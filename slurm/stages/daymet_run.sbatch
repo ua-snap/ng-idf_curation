@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pipeline stage job (forcing_Daymet): MetSim station files (array), or validation against the author's files.
+# Pipeline stage job (forcing_Daymet): MetSim station files (array), or validation against H. Yan's files.
 # Args: <job.env> <ntasks>|validate
 #SBATCH --job-name=ngidf-dmetsim
 #SBATCH --partition=t2small
@@ -18,6 +18,6 @@ if [[ ${2:?ntasks|validate} == validate ]]; then
     tail -3 "$STAGE_DIR/logs/validation.txt"
 else
     work=${TMPDIR:-/tmp}/ngidf_msim_${SLURM_JOB_ID}_${SLURM_ARRAY_TASK_ID}; mkdir -p "$work"; trap 'rm -rf "$work"' EXIT
-    $py run --wind-dir "$OUT/wind" --pixel-dir "$PIXEL_DIR" --out-dir "$OUT/Daymet" \
+    $py run --wind-dir "$OUT/wind" --pixel-dir "$PIXEL_DIR" --elevation "$OUT/elevation.csv" --out-dir "$OUT/Daymet" \
         --task "$SLURM_ARRAY_TASK_ID" --ntasks "$2" --workers 16 --work-root "$work"
 fi

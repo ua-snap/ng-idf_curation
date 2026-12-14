@@ -145,6 +145,11 @@ class Context:
     def raw(self, rel):
         return self.data_root / rel
 
+    def author_table(self):
+        """H. Yan's Interior defaults table: the version from his email of 8 Dec 2026 (paths.env AUTHOR_TABLE),
+        which his app repo does not have yet."""
+        return self.raw(self.paths['AUTHOR_TABLE'])
+
     def stage_dir(self, name):
         return self.data_root / 'stages' / name / self.fingerprint(name)[:16]
 
@@ -346,10 +351,11 @@ class InputsStage(Stage):
     title = 'Source data checksums'
     needs = ['env_ngidf']
     code = ['slurm/stages/inputs.sbatch', 'ngidf/inputs_audit.py']
-    explain = ('Checks that every downloaded source dataset (place list, land cover, LAI, canopy height, Daymet '
-               'pixels) is byte-for-byte what was downloaded, using the SHA-256 checksums recorded at download, '
-               'and lists the read-only forcing archive.')
-    RAW = ['raw/earthmaps_places', 'raw/nlcd_2016_ak', 'raw/landfire_evh_2016_ak', 'raw/glass_lai_2016_500m']
+    explain = ('Checks that every downloaded source dataset (place list, land cover, LAI, canopy height, elevation, '
+               "the author's data files, Daymet pixels) is byte-for-byte what was downloaded, using the SHA-256 "
+               'checksums recorded at download, and lists the read-only forcing archive.')
+    RAW = ['raw/earthmaps_places', 'raw/nlcd_2016_ak', 'raw/landfire_evh_2016_ak', 'raw/glass_lai_2016_500m',
+           'raw/hyan_20261208', 'raw/glo90_dem']
 
     def inputs(self, ctx):
         sums = {r: sha256_file(ctx.raw(r) / 'SHA256SUMS') for r in self.RAW}
@@ -423,23 +429,23 @@ class PlacesStage(Stage):
 class DefaultsStage(Stage):
     name = 'defaults'
     title = 'Default land cover, LAI and canopy height'
-    needs = ['places', 'env_geo', 'app']
+    needs = ['places', 'env_geo']
     code = ['scripts/defaults/cell_counts.py', 'scripts/defaults/cell_lai.py',
             'scripts/defaults/build_place_defaults.py', 'slurm/stages/defaults.sbatch']
     explain = ("Gives each place the land cover, leaf area index and canopy height the app would fill in: the "
-               "author's own table where the place is inside it, otherwise a rebuild from the same source maps.")
+               "author's own table (his version of 8 Dec 2026) where the place is inside it, otherwise a rebuild "
+               "from the same source maps with his rules.")
 
     def inputs(self, ctx):
         places = ctx.require('places') / 'places_ak.csv'
-        app = ctx.require('app') / 'app'
         return dict(env=ctx.fingerprint('env_geo'),
                     cells=csv_columns_hash(places, ['id', 'defaults_lat', 'defaults_lon', 'defaults_status']),
-                    author_table=sha256_file(app / 'static/gridcell_current_lulc.csv'),
+                    author_table=sha256_file(ctx.author_table()),
                     raw={r: sha256_file(ctx.raw(r) / 'SHA256SUMS') for r in
                          ['raw/nlcd_2016_ak', 'raw/landfire_evh_2016_ak', 'raw/glass_lai_2016_500m']})
 
     def env(self, ctx):
-        return dict(GEO_ENV=str(ctx.require('env_geo') / 'env'), APP_DIR=str(ctx.require('app') / 'app'),
+        return dict(GEO_ENV=str(ctx.require('env_geo') / 'env'), AUTHOR_TABLE=str(ctx.author_table()),
                     PLACES_CSV=str(ctx.require('places') / 'places_ak.csv'),
                     NLCD_RASTER=str(ctx.raw(ctx.paths['NLCD_RASTER'])), EVH_RASTER=str(ctx.raw(ctx.paths['EVH_RASTER'])),
                     GLASS_DIR=str(ctx.raw(ctx.paths['GLASS_DIR'])))
@@ -469,8 +475,8 @@ class DefaultsStage(Stage):
                        wetland_below_0775=len(wl))
         if len(moss):
             c.append(check('moss places run with the DHSVM class the app\'s Moss card sends (6, grass)', False,
-                           f"{len(moss)} places are moss-dominated: {', '.join(moss.id)}. The author has not "
-                           'confirmed the class, LAI or height for moss', warn=True))
+                           f"{len(moss)} places are moss-dominated: {', '.join(moss.id)}. The author says moss "
+                           'runs like any understory-only class, but the app has no moss class yet', warn=True))
         if len(forced_open):
             c.append(check('every vegetated place has a canopy height', False,
                            f"{len(forced_open)} places have no EVH pixels of the lifeform their cover uses, so the "
@@ -481,55 +487,136 @@ class DefaultsStage(Stage):
             metrics.update(rebuild_cover_agreement=round(agree, 3), rebuild_compared=len(a))
             c.append(check("rebuilt land cover matches the author's table at his places", agree >= 0.95,
                            f'agrees at {agree:.0%} of {len(a)} places', warn=True))
-        # LAI rule checked over every cell of the author's table. Mismatches of 0.01 are rounding ties
-        # (x.xx5) that land on the other side in his arithmetic
-        t = pd.read_csv(ctx.require('app') / 'app/static/gridcell_current_lulc.csv')
-        ours = pd.read_csv(out / 'table_lai.csv')
-        diff = (ours.lai.round(2) - t.max_LAI).abs()
+        # LAI rule checked over every vegetated cell of the author's table (his open cells have LAI 0)
+        t = pd.read_csv(ctx.author_table())
+        veg = (t.dominant_LULC.str.strip().str.lower() != 'open').to_numpy()
+        ours = pd.read_csv(out / 'table_lai.csv', float_precision='round_trip')   # exact: halfway values round right
+        diff = (ours.lai.round(2) - t.max_LAI).abs()[veg]
         exact, close = float((diff < 0.006).mean()), float((diff < 0.0151).mean())
         metrics.update(table_lai_exact=round(exact, 4), table_lai_within_001=round(close, 4),
                        table_lai_max_diff=round(float(diff.max()), 2))
-        c.append(check("LAI rule reproduces the author's table (max_LAI, all cells)", exact >= 0.97 and close >= 0.999,
-                       f'equal at {exact:.1%} of {len(t):,} cells, within 0.01 at {close:.2%}; largest difference '
-                       f'{diff.max():.2f}'))
+        c.append(check("LAI rule reproduces the author's table (max_LAI, all vegetated cells)",
+                       exact >= 0.999 and close >= 0.9999,
+                       f'equal at {exact:.1%} of {int(veg.sum()):,} cells, within 0.01 at {close:.2%}; largest '
+                       f'difference {diff.max():.2f}'))
+        # Height rule over every cell of his table, with his land cover and our EVH pixel counts. Our pixel
+        # footprint of a 1 km cell differs slightly from his, so heights agree to a few cm, not exactly; a
+        # wetland cell with a few tree pixels near the cell edge can come out short in one and tall in the other
+        h = pd.read_csv(out / 'table_heights.csv')
+        hv = h[h.land_cover != 'open']
+        dh = (hv.rule_height_m - hv.table_height_m).abs()
+        by_class = dh.groupby(hv.land_cover).median().round(3)
+        w = h[h.land_cover == 'wetland']
+        agree = float(((w.rule_height_m < 2) == (w.table_height_m < 2)).mean()) if len(w) else 1.0
+        metrics.update(table_height_median_abs_diff_m=round(float(dh.median()), 3),
+                       table_height_within_01m=round(float((dh < 0.1).mean()), 4), table_wetland_tall_agree=round(agree, 4))
+        c.append(check("height rule reproduces the author's table (mean_height_m, all vegetated cells)",
+                       dh.median() <= 0.05 and by_class.max() <= 0.2 and agree >= 0.99,
+                       f'median |difference| {dh.median():.2f} m over {len(hv):,} cells, within 0.1 m at '
+                       f'{(dh < 0.1).mean():.0%}; median by class '
+                       + ', '.join(f'{k} {v:.2f}' for k, v in by_class.items())
+                       + f' m; wetland cells short (< 2 m) or tall in both at {agree:.1%}. Limits: median 0.05 m, '
+                       'each class 0.2 m, wetland 99%. Differences come from which 30 m pixels count as inside a '
+                       '1 km cell'))
+        tables['height_by_class'] = [dict(land_cover=k, cells=int((hv.land_cover == k).sum()), median_abs_diff_m=v)
+                                     for k, v in by_class.items()]
         return c, metrics, tables, ''
 
 
-class ForcingStage(Stage):
-    title_tmpl = 'Forcing: {ds}'
+class ExtractStage(Stage):
+    """Raw WRF/CESM values of the forcing cells, one block per year (ngidf/forcing_extract.py). The slow part:
+    it reads the ~30 TB archive. Kept apart from the unit conversion (forcing_<dataset>), so a conversion change
+    does not read the archive again.
+
+    Seeding: if paths.env FORCING_BLOCKS_SEED names a directory that already holds every block of this dataset
+    for the current forcing cells (checked: years, cell index, rows, columns, variables), prepare links it
+    instead of reading the archive, and the stage is marked adopted."""
     needs = ['places', 'env_ngidf']
 
     def __init__(self, ds):
-        self.ds, self.name = ds, f'forcing_{ds}'
-        self.title = f'Meteorological forcing: {ds}'
-        self.code = ['ngidf/forcing.py', 'slurm/stages/forcing_block.sbatch', 'slurm/stages/forcing_assemble.sbatch']
-        self.explain = (f'Extracts the hourly {ds} weather series for every forcing cell from the 4 km archive with '
-                        "the author's unit conversions, then compares them line by line with the author's own files "
-                        'for the cells both have.')
+        self.ds, self.name = ds, f'extract_{ds}'
+        self.title = f'Raw forcing extraction: {ds}'
+        self.code = ['ngidf/forcing_extract.py', 'slurm/stages/forcing_block.sbatch']
+        self.explain = (f'Reads the {ds} hourly 4 km archive (read-only, about 3 TB per dataset) once and keeps the raw '
+                        'values of the forcing cells of the places, one file per year. No unit conversion here.')
 
     def inputs(self, ctx):
         places = ctx.require('places') / 'places_ak.csv'
         return dict(dataset=self.ds, env=ctx.fingerprint('env_ngidf'),
                     cells=csv_columns_hash(places, ['forcing_cell_index', 'wrf_y', 'wrf_x', 'wrf_key'],
                                            dropna='forcing_cell_index'),
-                    raw=ctx.paths['RAW_FORCING_ROOT'], ref=ctx.paths['AUTHOR_FORCING_ROOT'])
+                    raw=ctx.paths['RAW_FORCING_ROOT'])
 
     def env(self, ctx):
         return dict(NGIDF_ENV=str(ctx.require('env_ngidf') / 'env'), DATASET=self.ds,
                     PLACES_CSV=str(ctx.require('places') / 'places_ak.csv'))
 
+    def _extract(self, ctx, *args):
+        env = dict(os.environ, RAW_FORCING_ROOT=ctx.paths['RAW_FORCING_ROOT'])
+        r = subprocess.run([sys.executable, '-I', str(REPO / 'ngidf/forcing_extract.py'), *args],
+                           capture_output=True, text=True, env=env, check=True)
+        return r.stdout.strip()
+
     def prepare(self, ctx, d):
         nb = d / 'nblocks'
         if not nb.exists():
-            env = dict(os.environ, RAW_FORCING_ROOT=ctx.paths['RAW_FORCING_ROOT'])
-            r = subprocess.run([sys.executable, '-I', str(REPO / 'ngidf/forcing.py'), 'nblocks', '--dataset', self.ds],
-                               capture_output=True, text=True, env=env, check=True)
-            nb.write_text(r.stdout.strip() + '\n')
+            nb.write_text(self._extract(ctx, 'nblocks', '--dataset', self.ds) + '\n')
+        seed = ctx.paths.get('FORCING_BLOCKS_SEED')
+        link = d / 'out' / self.ds
+        if seed and not (d / 'adopted.json').exists() and not link.exists() and not link.is_symlink():
+            src = ctx.raw(seed)
+            res = json.loads(self._extract(ctx, 'check', '--dataset', self.ds, '--block-dir', str(src),
+                                           '--places', str(ctx.require('places') / 'places_ak.csv')))
+            if not res['problems']:
+                link.symlink_to((src / self.ds).resolve())
+                (d / 'adopted.json').write_text(json.dumps(dict(
+                    source=str((src / self.ds).resolve()), adopted=now(), curation_commit=ctx.commit,
+                    note=f"blocks already extracted for these {res['cells']} cells (FORCING_BLOCKS_SEED); "
+                         f"{res['years']} years checked"), indent=1) + '\n')
 
     def jobs(self, ctx):
         n = int((ctx.stage_dir(self.name) / 'nblocks').read_text())
-        return [Job('blocks', 'slurm/stages/forcing_block.sbatch', array=f'0-{n - 1}%2'),
-                Job('assemble', 'slurm/stages/forcing_assemble.sbatch', ['assemble'], after=['blocks'])]
+        return [Job('blocks', 'slurm/stages/forcing_block.sbatch', array=f'0-{n - 1}%2')]
+
+    def adopted_jobs(self, ctx):
+        return []       # the checks verify the linked blocks
+
+    def checks(self, ctx, out):
+        res = json.loads(self._extract(ctx, 'check', '--dataset', self.ds, '--block-dir', str(out),
+                                       '--places', str(ctx.require('places') / 'places_ak.csv')))
+        c = [check('one block per archive year', res['years'] == res['archive_years'],
+                   f"{res['years']} blocks, {res['archive_years']} years in the archive"),
+             check('blocks hold the forcing cells of the place table, all variables', not res['problems'],
+                   '; '.join(res['problems'][:5]) or f"{res['cells']} cells, {res['hours']:,} hours")]
+        return c, dict(cells=res['cells'], hours=res['hours'], years=res['years']), {}, ''
+
+
+class ForcingStage(Stage):
+    title_tmpl = 'Forcing: {ds}'
+
+    def __init__(self, ds):
+        self.ds, self.name = ds, f'forcing_{ds}'
+        self.needs = ['places', 'env_ngidf', f'extract_{ds}']
+        self.title = f'Meteorological forcing: {ds}'
+        self.code = ['ngidf/forcing.py', 'ngidf/forcing_extract.py', 'slurm/stages/forcing_assemble.sbatch']
+        self.explain = (f'Converts the raw {ds} values of every forcing cell to the hourly station files DHSVM reads, '
+                        "with the author's unit conversions, then compares them line by line with the author's own "
+                        'files for the cells both have.')
+
+    def inputs(self, ctx):
+        places = ctx.require('places') / 'places_ak.csv'
+        return dict(dataset=self.ds, env=ctx.fingerprint('env_ngidf'), blocks=ctx.fingerprint(f'extract_{self.ds}'),
+                    cells=csv_columns_hash(places, ['forcing_cell_index', 'wrf_y', 'wrf_x', 'wrf_key'],
+                                           dropna='forcing_cell_index'),
+                    ref=ctx.paths['AUTHOR_FORCING_ROOT'])
+
+    def env(self, ctx):
+        return dict(NGIDF_ENV=str(ctx.require('env_ngidf') / 'env'), DATASET=self.ds,
+                    PLACES_CSV=str(ctx.require('places') / 'places_ak.csv'),
+                    BLOCKS_DIR=str(ctx.require(f'extract_{self.ds}')))
+
+    def jobs(self, ctx):
+        return [Job('assemble', 'slurm/stages/forcing_assemble.sbatch', ['assemble'])]
 
     def adopted_jobs(self, ctx):
         return [Job('validate', 'slurm/stages/forcing_assemble.sbatch', ['validate'])]
@@ -541,75 +628,111 @@ class ForcingStage(Stage):
         c = [check('one station file per forcing cell', len(files) == v['expected_cells'],
                    f"{len(files)} files, {v['expected_cells']} cells"),
              check("cells compared with the author's files", s['cells'] > 0, f"{s['cells']} shared cells", warn=True)]
-        tol = dict(T=1.01e-4, W=1.01e-4, RH=1.01e-4, SW=1.01e-4, LW=1.01e-4, P=1.01e-6)
+        tol = dict(T=1.01e-4, W=1.01e-4, SW=1.01e-4, LW=1.01e-4, P=1.01e-6)
         for var, t in tol.items():
             m = s[f'{var}_max']
             known = s.get('P_known_bucket_reset', 0) if var == 'P' else 0
             c.append(check(f'{var} matches the author to the printed precision', m is not None and m <= t,
                            f'max |difference| {num(m)}' + (
                                f'. {known} hours differ only because of how rain is computed on the hours when '
-                               "WRF empties its 100 mm rain bucket: the author's script sets such an hour to 0 when "
-                               'one rain component has 50 mm or more in it, while this pipeline uses the bucket '
-                               'counters (I_RAINC, I_RAINNC) and keeps the true amount' if known else ''),
+                               "WRF empties its 100 mm rain bucket: the author's files here were made before he fixed "
+                               'this (30 Nov 2026) and set such an hour to 0 when one rain component has 50 mm or '
+                               'more in it, while this pipeline uses the bucket counters (I_RAINC, I_RAINNC) and keeps '
+                               'the true amount, as his fixed scripts do' if known else ''),
                            warn=bool(known)))
+        if s.get('RH_legacy_max') is not None:
+            # his local files predate his humidity fix of 8 Dec 2026: compare with his earlier formula exactly,
+            # and report the size of the fix
+            c.append(check("RH matches the author's files with his earlier humidity formula",
+                           s['RH_legacy_max'] <= 1.01e-4,
+                           f"max |difference| {num(s['RH_legacy_max'])}. The author's files here were made before his "
+                           'fix of 8 Dec 2026 (Q2 is a mixing ratio: e = Q2 p / (0.622 + Q2), was 0.622 + 0.378 Q2), so '
+                           'RH is recomputed from the same raw values with his earlier formula for this comparison'))
+            c.append(check('RH change from the humidity fix', True,
+                           f"this pipeline's RH (fixed formula) minus the author's earlier files: mean "
+                           f"{s['RH_fix_mean']:+.3f}, range {s['RH_fix_min']:+.3f} to {s['RH_fix_max']:+.3f} RH points"))
+        else:
+            m = s['RH_max']
+            c.append(check('RH matches the author to the printed precision', m is not None and m <= 1.01e-4,
+                           f'max |difference| {num(m)}'))
         return c, dict(shared_cells=s['cells']), dict(validation=v['cells']), ''
 
 
 class DaymetForcingStage(ForcingStage):
-    needs = ['places', 'env_msim', 'inputs']
-
     def __init__(self):
         super().__init__('Daymet')
-        self.code = ['ngidf/daymet_forcing.py', 'slurm/stages/daymet_wind.sbatch', 'slurm/stages/daymet_run.sbatch']
-        self.explain = ("Rebuilds the author's 3-hourly Daymet weather series (Daymet daily data, MetSim, daily WRF "
-                        "wind) for each place's 1 km cell, then compares them with the author's files where both exist.")
+        self.needs = ['places', 'env_msim', 'env_geo', 'inputs']
+        self.code = ['ngidf/daymet_forcing.py', 'scripts/daymet/cell_elevation.py', 'slurm/stages/daymet_elevation.sbatch',
+                     'slurm/stages/daymet_wind.sbatch', 'slurm/stages/daymet_run.sbatch']
+        self.explain = ("Rebuilds the author's 3-hourly Daymet weather series (Daymet daily data, MetSim with the 1 km "
+                        "cell-mean elevation, daily WRF wind) for each place's 1 km cell, then compares them with the "
+                        "author's files where both exist.")
 
     def inputs(self, ctx):
         places = ctx.require('places') / 'places_ak.csv'
-        return dict(env=ctx.fingerprint('env_msim'), cells=csv_columns_hash(places, ['daymet_key', 'daymet_status']),
+        return dict(env=ctx.fingerprint('env_msim'), env_geo=ctx.fingerprint('env_geo'),
+                    cells=csv_columns_hash(places, ['daymet_key', 'daymet_status']),
                     pixels=listing_hash(ctx.raw('raw/daymet_v4_pixels')), raw=ctx.paths['RAW_FORCING_ROOT'],
-                    ref=ctx.paths['AUTHOR_FORCING_ROOT'])
+                    ref=ctx.paths['AUTHOR_FORCING_ROOT'],
+                    author_elevation=sha256_file(ctx.raw(ctx.paths['AUTHOR_ELEVATION'])),
+                    dem=sha256_file(ctx.raw(ctx.paths['DEM_DIR']) / 'SHA256SUMS'))
 
     def env(self, ctx):
-        return dict(MSIM_ENV=str(ctx.require('env_msim') / 'env'), DATASET='Daymet',
-                    PLACES_CSV=str(ctx.require('places') / 'places_ak.csv'),
-                    PIXEL_DIR=str(ctx.raw('raw/daymet_v4_pixels')))
+        return dict(MSIM_ENV=str(ctx.require('env_msim') / 'env'), GEO_ENV=str(ctx.require('env_geo') / 'env'),
+                    DATASET='Daymet', PLACES_CSV=str(ctx.require('places') / 'places_ak.csv'),
+                    PIXEL_DIR=str(ctx.raw('raw/daymet_v4_pixels')),
+                    AUTHOR_ELEVATION=str(ctx.raw(ctx.paths['AUTHOR_ELEVATION'])),
+                    DEM_DIR=str(ctx.raw(ctx.paths['DEM_DIR'])))
 
     def prepare(self, ctx, d):
         pass
 
     def jobs(self, ctx):
-        return [Job('wind', 'slurm/stages/daymet_wind.sbatch', array='0-32%2'),
-                Job('metsim', 'slurm/stages/daymet_run.sbatch', ['8'], array='0-7', after=['wind']),
+        return [Job('elevation', 'slurm/stages/daymet_elevation.sbatch'),
+                Job('wind', 'slurm/stages/daymet_wind.sbatch', array='0-32%2'),
+                Job('metsim', 'slurm/stages/daymet_run.sbatch', ['8'], array='0-7', after=['elevation', 'wind']),
                 Job('validate', 'slurm/stages/daymet_run.sbatch', ['validate'], after=['metsim'])]
 
     def adopted_jobs(self, ctx):
         return [Job('validate', 'slurm/stages/daymet_run.sbatch', ['validate'])]
 
     def checks(self, ctx, out):
+        import pandas as pd
         v = json.loads((out / 'validation.json').read_text())
         s = v['summary']
         files = list((out / 'Daymet').glob('data_*'))
         c = [check('one station file per Daymet cell', len(files) == v['expected_cells'],
-                   f"{len(files)} files, {v['expected_cells']} cells"),
-             check("P matches the author's files exactly", s['P_max'] is not None and s['P_max'] <= 1.01e-6,
-                   f"max |difference| {num(s['P_max'])} m"),
-             check("T matches the author's files (within 0.03 C)", s['T_max'] <= 0.03,
-                   f"max |difference| {num(s['T_max'])} C. Cause not identified. (The author's script swaps "
-                   "maximum and minimum temperature on days when the maximum is lower; this pipeline does not, but "
-                   "no day in the Daymet series used here has a maximum below the minimum, so that is not it)",
-                   warn=True),
-             check("wind matches the author's files", s['W_max'] <= 1.01e-4,
-                   f"max |difference| {num(s['W_max'])} m/s in {s['W_cells_differ']} of {s['cells']} cells. "
-                   "Likely cause: the daily wind comes from the nearest WRF cell, which the author's script finds "
-                   "by great-circle distance on the full WRF grid, while this pipeline uses the app's nearest-cell "
-                   "rule in latitude/longitude degrees; the two pick different cells for some places", warn=True),
-             check("SW/LW/RH match the author's files", max(s['SW_max'], s['LW_max'], s['RH_max']) <= 1.01e-4,
-                   f"max |difference| SW {num(s['SW_max'])}, LW {num(s['LW_max'])}, RH {num(s['RH_max'])}. "
-                   "Likely cause: MetSim computes radiation and humidity from elevation; the author used the mean "
-                   "elevation of each 1 km cell from a file this pipeline does not have, and this pipeline uses "
-                   "the Daymet pixel elevation", warn=True)]
-        return c, dict(shared_cells=s['cells']), dict(validation=v['cells']), ''
+                   f"{len(files)} files, {v['expected_cells']} cells")]
+        metrics = dict(shared_cells=s['cells'])
+        el = out / 'elevation.csv'
+        if el.exists():
+            e = pd.read_csv(el)
+            a = e[e.source == 'author_file']
+            dg = (a.glo90_m - a.author_m).abs()
+            n_src = e.source.value_counts().to_dict()
+            metrics.update(elevation_sources=n_src)
+            c.append(check('cell-mean elevation for every Daymet cell', 'daymet_pixel' not in n_src,
+                           f"{n_src.get('author_file', 0)} cells from the author's elevation file, "
+                           f"{n_src.get('glo90', 0)} from Copernicus GLO-90 (the 90 m DEM he used; mean of the pixels "
+                           f"within 0.5 km of the cell centre), {n_src.get('daymet_pixel', 0)} from the Daymet pixel "
+                           + (f"elevation. GLO-90 minus the author's value at his {len(a)} cells: median "
+                              f"|difference| {dg.median():.2f} m, largest {dg.max():.1f} m" if len(a) else 'elevation'),
+                           warn=True))
+        c += [check("P matches the author's files exactly", s['P_max'] is not None and s['P_max'] <= 1.01e-6,
+                    f"max |difference| {num(s['P_max'])} m"),
+              check("T matches the author's files (within 0.03 C)", s['T_max'] <= 0.03,
+                    f"max |difference| {num(s['T_max'])} C. Cause not identified. (The author's script swaps "
+                    "maximum and minimum temperature on days when the maximum is lower; this pipeline does not, but "
+                    "no day in the Daymet series used here has a maximum below the minimum, so that is not it)",
+                    warn=True),
+              check("wind matches the author's files", s['W_max'] <= 1.01e-4,
+                    f"max |difference| {num(s['W_max'])} m/s in {s['W_cells_differ']} of {s['cells']} cells. The daily "
+                    "wind comes from the WRF cell nearest by great-circle distance, as in the author's script", warn=True),
+              check("SW/LW/RH match the author's files", max(s['SW_max'], s['LW_max'], s['RH_max']) <= 1.01e-4,
+                    f"max |difference| SW {num(s['SW_max'])}, LW {num(s['LW_max'])}, RH {num(s['RH_max'])}. MetSim "
+                    "computes radiation and humidity from elevation; at these cells it gets the author's own "
+                    "cell-mean elevation", warn=True)]
+        return c, metrics, dict(validation=v['cells']), ''
 
 
 class DhsvmStage(Stage):
@@ -784,7 +907,7 @@ class RunsLandcoverStage(RunsStage):
         """landcover.scenario_table: one row per place with a land cover and per class."""
         import pandas as pd
         defaults = pd.read_csv(ctx.require('defaults') / 'place_defaults.csv')
-        return landcover.scenario_table(defaults, ctx.require('app') / 'app/static/gridcell_current_lulc.csv',
+        return landcover.scenario_table(defaults, ctx.author_table(),
                                         self.scope(defaults))
 
     def manifest_rows(self, ctx):
@@ -1033,7 +1156,7 @@ STAGE_LIST = [
              title='Software environment (MetSim)'),
     EnvStage('env_geo', 'config/geo_environment.lock.txt', title='Software environment (raster processing)'),
     AppStage(), InputsStage(), PlacesStage(), DefaultsStage(),
-    *[ForcingStage(d) for d in WRF_CESM], DaymetForcingStage(),
+    *[ExtractStage(d) for d in WRF_CESM], *[ForcingStage(d) for d in WRF_CESM], DaymetForcingStage(),
     EnvStage('env_report', 'config/report_environment.lock.txt', title='Software environment (report)'),
     DhsvmStage(), ReferenceStage(), RunsStage(), RunsLandcoverStage(), CoverageStage(), QaStage(),
 ]
@@ -1130,7 +1253,7 @@ def adopt(ctx, name, source, note):
     out = d / 'out'
     out.mkdir(parents=True, exist_ok=True)
     src = Path(source).resolve()
-    if isinstance(st, ForcingStage):
+    if isinstance(st, (ForcingStage, ExtractStage)):
         link = out / st.ds
     elif isinstance(st, EnvStage):
         link = out / 'env'
