@@ -320,8 +320,10 @@ Every flow run ends in `$DATA_ROOT/packages/<time>_<model>_<run name>/`:
 | Step descriptions, tables, layout | [`ngidf/package/build.py`](ngidf/package/build.py) |
 | Stage descriptions and check texts | [`ngidf/pipeline.py`](ngidf/pipeline.py) |
 
-Editing the Markdown files or `build.py` reruns nothing; changing a stage's checks reruns QA only. A flow run
-uses the text only after it is committed and pushed. To preview a PDF from your working tree:
+Editing the Markdown files or `build.py` reruns nothing; changing a stage's checks reruns QA only. A stage that
+is reused keeps the report it was finalized with: to apply a changed check to it, run
+`pipeline.py finalize --stage <name>` once (no flow run in progress). A flow run uses the text only after it is
+committed and pushed. To preview a PDF from your working tree:
 
 ```
 python3 -I ngidf/pipeline.py package --out-dir ~/tmp/pkg --python /import/beegfs/SNAP/jdpaul3/ng-idf_curation_data/envs/report_pdf/bin/python
@@ -570,8 +572,10 @@ _As of 2026-12-14._
   defaults table; his LAI tile-edge rule; RH from `Q2` as a mixing ratio (his fix); Daymet with his cell-mean
   elevation (GLO-90 outside his file), his great-circle wind cell and his RH formula; and the raw WRF/CESM
   extraction split into its own `extract_<dataset>` stages, seeded from the existing blocks, so the fixes don't
-  read the 30 TB archive again. Each piece was tested on its own against H. Yan's files. Not yet run as a flow;
-  the next flow run redoes defaults, all forcing conversion, the runs, coverage and QA.
+  read the 30 TB archive again. Flow run `epsilon5-lerishi` (2026-12-14) passed: 6,661 of 6,709 runs (the 48
+  failures are the 4 wetland places below 0.775 m, in all 12 datasets); precipitation curves identical to
+  `theta-adib-y`; water-to-ground 100-year depths change by a median of −0.07% (most within ±1%, up to 20% at
+  wetland places with the new tree height). Not yet merged or ingested.
 - **Prefect flow:** branch `ng-idf-pipeline`, pushed. It is merged into the prefect repo's `main` once someone
   other than its author has run the whole flow. Served from tmux as `jdpaul3` on chinook04.
 - All results are **provisional** until H. Yan's soil-temperature DHSVM is out and run.
