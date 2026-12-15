@@ -1424,8 +1424,9 @@ def package(ctx, flow_run=None, out_dir=None, python=None):
         cov = Path(by['coverage']['dir']) / 'out'
         for f in (*COVERAGE_FILES, 'ngidf_places_inputs.csv', 'ngidf_places_landcover_inputs.csv'):
             shutil.copy2(cov / f, dest / f)
+        # copyfile, not copy2: the flow's per-run clone is private (mode 600); the copy takes this driver's umask
         for f in sorted((REPO / 'recipes').glob('*.json')):
-            shutil.copy2(f, dest / f.name)
+            shutil.copyfile(f, dest / f.name)
         res['rasdaman'] = str(dest)
     return res
 
