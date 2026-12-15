@@ -4,10 +4,11 @@ Fetches two coverages with WCS GetCoverage (netCDF, which carries the coverage m
 Markdown report with figures and CSV tables. Nothing is read from Chinook, so anyone with network access
 can rebuild it.
 
-  ngidf_places_fit                location x dataset x variable x duration: every place at its default land cover
-  ngidf_places_fit_all_landcover  location x land_cover x dataset x variable x duration: the land-cover layout
+  ngidf_places_fit_all_landcover  location x land_cover x dataset x variable x duration: the current release
                                   (each place's default land cover, given by the attribute current_land_cover, plus the
-                                  land-cover scenarios where they were run)
+                                  land-cover scenarios where they were run). Every section reads it.
+  ngidf_places_fit                location x dataset x variable x duration: an older release (each place at its
+                                  default land cover), kept on the server. Only the comparison in section 6 reads it.
 
 Every curve is rebuilt from its Gumbel fit (xi, alpha, n_fit) with the formulas and the k table stored in the
 coverage metadata, the same way the SNAP API computes it (docs/gumbel_and_k_table.md). Place names and
@@ -231,19 +232,21 @@ def main():
     ti = cv.col(T)
     current = {int(k): int(v) for k, v in ast.literal_eval(alc.attrs['current_land_cover']).items()}
     lc_names = alc.enc['land_cover']
-    missing = [i for i in args.ids if i not in fit.index['location']]
+    missing = [i for i in args.ids if i not in alc.index['location']]
     if missing:
-        raise SystemExit(f'not in {FIT}: {missing}')
+        raise SystemExit(f'not in {ALL}: {missing}')
     places = place_info(args.ids, args.places_json)
-    loc = {i: fit.index['location'][i] for i in args.ids}
+    loc = {i: alc.index['location'][i] for i in args.ids}
     own_lc = {i: current.get(alc.index['location'][i]) for i in args.ids}   # None: no land cover
     name = {i: places[i][0] for i in args.ids}
     label = {i: i if name[i] == i else f'{name[i]} ({i})' for i in args.ids}
     today = dt.date.today().isoformat()
 
     def own(i, dataset, variable, duration=D):
-        """A place's curve at its default land cover, from ngidf_places_fit."""
-        return cv.get(fit, fit_idx(fit, loc[i], dataset, variable, duration), dataset)
+        """A place's curve at its default land cover, from ngidf_places_fit_all_landcover (None: no curve)."""
+        if own_lc[i] is None:
+            return None
+        return cv.get(alc, fit_idx(alc, loc[i], dataset, variable, duration, own_lc[i]), dataset)
 
     def at(c, j=ti):
         return None if c is None else float(c['depth'][j])
@@ -279,9 +282,9 @@ def main():
 
     # curves.csv: every dataset, variable and duration for the places shown, at the standard return periods
     for i in args.ids:
-        for ds in [d for d in fit.enc['dataset'].values() if d in LABELS]:
-            for var in fit.enc['variable'].values():
-                for dur in fit.enc['duration'].values():
+        for ds in [d for d in alc.enc['dataset'].values() if d in LABELS]:
+            for var in alc.enc['variable'].values():
+                for dur in alc.enc['duration'].values():
                     c = own(i, ds, var, dur)
                     if c is None:
                         continue
@@ -354,7 +357,7 @@ def main():
                'cesm_futu_vs_hist_pct', 'cesm_members_min_pct', 'cesm_members_max_pct', 'cesm_nearterm_pct'], t2csv)
 
     # ---------------------------------------------------------------- table 3: durations
-    durs = [int(d) for d in fit.enc['duration'].values()]
+    durs = [int(d) for d in alc.enc['duration'].values()]
     t3, t3csv = [], []
     for i in args.ids:
         row = [label[i]]
@@ -426,13 +429,28 @@ def main():
     own_al, own_n = own_xi.copy(), own_xi.copy()
     for l, c in current.items():
         own_xi[l], own_al[l], own_n[l] = alc.xi[l, c], alc.alpha[l, c], alc.n_fit[l, c]
-    mask_same = bool(np.array_equal(np.isfinite(own_xi), np.isfinite(fit.xi)))
+    # comparison with the older release: the default-land-cover slice of the current one against it
     both = np.isfinite(own_xi) & np.isfinite(fit.xi)
-    dxi = float(np.max(np.abs(own_xi[both] - fit.xi[both]))) if both.any() else None
-    dal = float(np.max(np.abs(own_al[both] - fit.alpha[both]))) if both.any() else None
+    n_new = int((np.isfinite(own_xi) & ~np.isfinite(fit.xi)).sum())
+    n_gone = int((~np.isfinite(own_xi) & np.isfinite(fit.xi)).sum())
+    fv = fit.axes.index('variable')
+    other = tuple(a for a in range(fit.xi.ndim) if a not in (0, fv))
+
+    def var(a, v):
+        return np.take(a, fit.index['variable'][v], axis=fv)
+
+    new_T, old_T = own_xi + own_al * cv.y[ti], fit.xi + fit.alpha * cv.y[ti]    # depth at T, every curve
+    cmp = {}
+    for v in ('P', 'W_veg'):
+        b = var(both, v)
+        d = 100 * (var(new_T, v)[b] / var(old_T, v)[b] - 1)
+        cmp[v] = dict(n=int(b.sum()), same=int((np.abs(d) < 1e-9).sum()),
+                      med=float(np.median(d)), p5=float(np.percentile(d, 5)), p95=float(np.percentile(d, 95)),
+                      big=float(d[np.argmax(np.abs(d))]))
     nb = np.isfinite(own_n) & np.isfinite(fit.n_fit)
-    n_same = bool(np.array_equal(np.isfinite(own_n), np.isfinite(fit.n_fit))
-                  and np.array_equal(own_n[nb], fit.n_fit[nb]))
+    n_same = bool(np.array_equal(own_n[nb], fit.n_fit[nb]))
+    ng_places = [int(np.isfinite(var(a, 'W_veg')).any(axis=tuple(x if x < fv else x - 1 for x in other)).sum())
+                 for a in (fit.xi, own_xi)]
     # P is forcing: it must not change with the land cover
     p_diff = 0.0
     for l in lc_locs:
@@ -447,9 +465,10 @@ def main():
     k_rows = [[f'{rp}', f'{cv.y[cv.col(rp)]:.3f}', f'{cv.kl[31][cv.col(rp)]:.3f}', f'{cv.ku[31][cv.col(rp)]:.3f}',
                f'{cv.kl[15][cv.col(rp)]:.3f}', f'{cv.ku[15][cv.col(rp)]:.3f}'] for rp in RPS]
     ex = own(args.ids[0], ds_main, 'W_veg')
-    fl1 = fit.index['location'][args.ids[0]]
-    req_one = wcs_url(args.server, REQUEST='GetCoverage', COVERAGEID=FIT, SUBSET=f'location({fl1})',
+    fl1 = alc.index['location'][args.ids[0]]
+    req_one = wcs_url(args.server, REQUEST='GetCoverage', COVERAGEID=ALL, SUBSET=f'location({fl1})',
                       FORMAT='application/json')
+    req_one = req_one.replace('&SUBSET=', f'&SUBSET=land_cover({own_lc[args.ids[0]]})&SUBSET=', 1)
     places_tbl = [[f'{name[i]}', i, loc[i], f1(places[i][1]) if places[i][1] is None else f'{places[i][1]:.3f}',
                    '—' if places[i][2] is None else f'{places[i][2]:.3f}',
                    '—' if own_lc[i] is None else lc_names[own_lc[i]]] for i in args.ids]
@@ -478,13 +497,14 @@ precipitation alone would be undersized. All depths are in mm over the duration 
 
 | Coverage | Shape (axes) | Created | Processing code | Size |
 |---|---|---|---|---:|
-| [`{FIT}`]({fit.describe_url}) | {' × '.join(f'{a} {fit.shape[a]}' for a in fit.axes)} | {fit.attrs.get('date_created', '?')} | `{fit.attrs.get('processing_code', '?').split()[-1][:7]}` | {fit.size_mb:.1f} MB |
 | [`{ALL}`]({alc.describe_url}) | {' × '.join(f'{a} {alc.shape[a]}' for a in alc.axes)} | {alc.attrs.get('date_created', '?')} | `{alc.attrs.get('processing_code', '?').split()[-1][:7]}` | {alc.size_mb:.1f} MB |
+| [`{FIT}`]({fit.describe_url}) | {' × '.join(f'{a} {fit.shape[a]}' for a in fit.axes)} | {fit.attrs.get('date_created', '?')} | `{fit.attrs.get('processing_code', '?').split()[-1][:7]}` | {fit.size_mb:.1f} MB |
 
-- `{FIT}` holds every place at its default land cover. The community sections below read it.
-- `{ALL}` adds the `land_cover` axis: each place's default land cover (given by the attribute `current_land_cover`) plus
-  the same place run with each other land cover of the app's Point Mode, where those runs exist. The
-  land-cover section reads it, and the checks compare the two coverages.
+- `{ALL}` is the current release. It holds each place at its default land cover (given by the attribute
+  `current_land_cover`) and the same place run with each other land cover of the app's Point Mode, where those
+  runs exist. Every section below reads it.
+- `{FIT}` is an older release, kept on the server: every place at its default land cover, without the
+  `land_cover` axis. Only the comparison at the end of section 6 reads it.
 - Model: {alc.attrs.get('app_source', '?').split(' (')[0]}.
 - Unless a table says otherwise: dataset **{LABELS[ds_main]}**, duration **{D} h**, return period **{T} years**.
 
@@ -551,10 +571,21 @@ _Bold: the place's default land cover. Numbers, with the band: [`landcover.csv`]
 | Check | Result |
 |---|---|
 | Both coverages list the same {L} places in the same order | {'yes' if same_loc else '**no**'} |
-| Default-land-cover slice of `{ALL}` (from `current_land_cover`) equals `{FIT}` | {'identical' if mask_same and dxi == 0 and dal == 0 and n_same else '**differs**'}: {int(both.sum()):,} curves; largest difference in ξ {dxi:.4g} mm, in α {dal:.4g} mm; same nodata pattern: {'yes' if mask_same else 'no'}; same n_fit: {'yes' if n_same else 'no'} |
 | P is the same for every land cover | largest spread of P's ξ across covers at the {len(lc_locs)} land-cover places: {p_diff:.4g} mm |
 | Places with no curve at all | {len(no_curve)}: {', '.join(no_curve) or 'none'} |
 | Curves rebuilt from the fit vs the 51-point curves (from the coverage metadata, measured when it was built) | {agreement.get('curves_fitted', '?'):,} curves; largest difference in depth {agreement.get('magnitude_max_abs_diff_mm', '?')} mm, in ensemble range {agreement.get('ensemble_range_max_abs_diff_mm', '?')} mm |
+
+**Compared with the older release.** The default-land-cover slice of `{ALL}` against `{FIT}`, over every
+dataset and duration, at the {T}-year depth:
+
+| | Result |
+|---|---|
+| Places with NG curves | {ng_places[0]} in `{FIT}`, {ng_places[1]} in `{ALL}` |
+| Curves | {int(both.sum()):,} in both; {n_new:,} only in `{ALL}`, {n_gone:,} only in `{FIT}`; same number of years fitted: {'yes' if n_same else 'no'} |
+| Precipitation (`P`) | {cmp['P']['same']:,} of {cmp['P']['n']:,} identical{'' if cmp['P']['same'] == cmp['P']['n'] else '; largest change ' + fpct(cmp['P']['big'])} |
+| NG (`W_veg`) | {cmp['W_veg']['n']:,} curves; median change {cmp['W_veg']['med']:+.2f}%, 5th to 95th percentile {cmp['W_veg']['p5']:+.1f}% to {cmp['W_veg']['p95']:+.1f}%, largest {cmp['W_veg']['big']:+.0f}% |
+
+What changed between the releases is in the [README history](../../README.md#history).
 
 <details><summary>Why those places, and other nodata entries (the coverage's <code>nodata_locations</code> attribute)</summary>
 
