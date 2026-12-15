@@ -1,21 +1,25 @@
-"""Daymet 3-hourly DHSVM station files, reproducing the author's NG-IDL/dhsvm_daymet_3hour.
+"""Daymet 3-hourly DHSVM station files, reproducing H. Yan's NG-IDL/dhsvm_daymet_3hour.
 
-Recipe (reverse-engineered from the author's files; see scripts/daymet/metsim_probe.py):
+Recipe (reverse-engineered from his files, then confirmed by his scripts disagg_daymet/1-4):
   * Daymet v4 R1 daily prcp, tmax, tmin for the 1 km cell (ORNL single-pixel API).
     Daymet omits Dec 31 in leap years: that day gets P = 0 and Tmax/Tmin = mean of Dec 30 and Jan 1.
-  * Daily wind: mean of hourly WRF-historical wind speed (hypot(U10, V10), rounded to 4 dp as in the
-    author's hourly files) over the WRF daily file (01-00 UTC) dated that day, at the 4 km cell
-    nearest the Daymet cell by the app's unscaled-degree rule.
+  * Daily wind: mean of hourly WRF-historical wind speed (hypot(U10, V10), rounded to 4 dp as in his
+    hourly files) over the WRF daily file (01-00 UTC) dated that day, at the 4 km cell nearest the
+    Daymet cell by great-circle distance over the full WRF grid (his 1_get_wrf_wind_for_daymet.py:
+    KD-tree on unit-sphere x, y, z).
   * MetSim (MTCLIM), 180-minute step, uniform precipitation, defaults otherwise (local solar time),
-    elevation = Daymet pixel elevation. 90 days of Daymet before the start as state.
-  * RH = min(100 * vapor_pressure / (611.2 exp(17.67 T / (T + 243.5))), 99.99) from MetSim T and
-    vapour pressure (Bolton, as in the author's WRF files).
+    elevation = the 1 km cell-mean elevation (scripts/daymet/cell_elevation.py: his
+    daymet_1km_mean_elevation.csv where it has the cell, else Copernicus GLO-90). 90 days of Daymet
+    before the start as state.
+  * RH as in his 4_gen_dhsvm_forcing.py, float32 like MetSim's output: e = q p / (0.622 + 0.378 q) from
+    MetSim's specific humidity q and air pressure p (hPa), es = 6.112 exp(17.67 T / (T + 243.5)) (Bolton),
+    RH = min(100 e / es, 99.99). (MetSim's own vapor_pressure gives RH about 0.006% higher.)
   * Text: "MM/DD/YYYY-HH T W RH SW LW P", values as Python floats rounded to 4 dp (P in m, 6 dp).
 
 Subcommands:
   wind      one Slurm task per year of WRF-historical files -> daily wind for all wind cells
   run       one Slurm task per slice of Daymet cells -> station files
-  validate  compare with the author's files for shared cells
+  validate  compare with H. Yan's files for shared cells
 """
 import argparse
 import datetime as dt
@@ -45,18 +49,26 @@ def wrf_files():
     return sorted(out)
 
 
+def unit_xyz(lat, lon):
+    la, lo = np.radians(lat), np.radians(lon)
+    return np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], axis=-1)
+
+
 def wind_cells(places_csv):
-    """Daymet cell -> nearest WRF cell (app rule: unscaled squared degrees, 5-dp coordinates)."""
+    """Daymet cell -> WRF cell nearest by great-circle distance over the full grid (H. Yan's
+    1_get_wrf_wind_for_daymet.py: nearest point on the unit sphere)."""
     from netCDF4 import Dataset
     p = pd.read_csv(places_csv, dtype={'daymet_key': str})
     keys = sorted(p.loc[p.daymet_status == 'ok', 'daymet_key'].unique())
     with Dataset(wrf_files()[0][1]) as d:
-        xl = np.round(np.asarray(d['XLAT'][0], float), 5)
-        xo = np.round(np.asarray(d['XLONG'][0], float), 5)
+        lat2d = np.asarray(d['XLAT'][0], float)
+        lon2d = np.asarray(d['XLONG'][0], float)
+    grid = unit_xyz(lat2d.ravel(), lon2d.ravel())
+    xl, xo = np.round(lat2d, 5), np.round(lon2d, 5)
     rows = []
     for k in keys:
         la, lo = map(float, k.split('_'))
-        i = int(np.argmin((xl - la) ** 2 + (xo - lo) ** 2))
+        i = int(np.argmin(((grid - unit_xyz(la, lo)) ** 2).sum(axis=1)))
         y, x = np.unravel_index(i, xl.shape)
         rows.append(dict(daymet_key=k, wind_y=int(y), wind_x=int(x), wind_key=f'{xl[y, x]:.5f}_{xo[y, x]:.5f}'))
     return pd.DataFrame(rows)
@@ -134,11 +146,11 @@ def fmt(x):
     return repr(float(x))  # Python float text, as in the author's files (e.g. 3.8765, 0.0, 5.1e-05)
 
 
-def build_cell(key, pixel_csv, wind_series, out_path, work_root):
+def build_cell(key, pixel_csv, wind_series, out_path, work_root, elev):
     import xarray as xr
     from metsim import MetSim
     lat, lon = map(float, key.split('_'))
-    dm, elev = read_daymet(pixel_csv)
+    dm, _ = read_daymet(pixel_csv)   # MetSim gets the 1 km cell-mean elevation, not the pixel's
     dm['wind'] = wind_series.reindex(dm.index)
     t0, t1 = pd.Timestamp(START), pd.Timestamp(STOP)
     run_days = pd.date_range(t0, t1, freq='D')
@@ -166,12 +178,18 @@ def build_cell(key, pixel_csv, wind_series, out_path, work_root):
                       domain_vars={'lat': 'lat', 'lon': 'lon', 'mask': 'mask', 'elev': 'elev'},
                       out_vars={'temp': {'out_name': 'temp'}, 'prec': {'out_name': 'prec'},
                                 'shortwave': {'out_name': 'shortwave'}, 'longwave': {'out_name': 'longwave'},
-                                'wind': {'out_name': 'wind'}, 'vapor_pressure': {'out_name': 'vapor_pressure'}},
+                                'wind': {'out_name': 'wind'}, 'spec_humid': {'out_name': 'spec_humid'},
+                                'air_pressure': {'out_name': 'air_pressure'}},
                       chunks={'lat': 1, 'lon': 1})
         MetSim(params).run()
         o = xr.open_mfdataset(str(work / 'out/*.nc')).isel(lat=0, lon=0).to_dataframe()
         t = o.temp.values.astype(np.float64)
-        rh = np.minimum(100 * o.vapor_pressure.values * 1000 / (611.2 * np.exp(17.67 * t / (t + 243.5))), 99.99)
+        # RH exactly as H. Yan computes it, in MetSim's float32
+        t32, q = o.temp.values.astype(np.float32), o.spec_humid.values.astype(np.float32)
+        p_hpa = o.air_pressure.values.astype(np.float32) * 10       # kPa -> hPa
+        es = 6.112 * np.exp((17.67 * t32) / (t32 + 243.5))
+        e = q * p_hpa / (0.622 + 0.378 * q)
+        rh = np.minimum((e / es) * 100, 99.99).astype(np.float64)
         tmp = Path(str(out_path) + '.tmp')
         with open(tmp, 'w') as f:
             f64 = lambda col: o[col].values.astype(np.float64)  # MetSim returns float32; round in float64
@@ -194,6 +212,7 @@ def _build(a):
 
 def cmd_run(args):
     cells = pd.read_csv(Path(args.wind_dir) / 'wind_cells.csv')
+    elev = pd.read_csv(args.elevation, dtype={'daymet_key': str}).set_index('daymet_key').elevation_m
     wind = load_wind(args.wind_dir)
     part = cells.iloc[args.task::args.ntasks]
     out = Path(args.out_dir)
@@ -204,7 +223,7 @@ def cmd_run(args):
         if dst.exists() and not args.overwrite:
             continue
         jobs.append((r.daymet_key, Path(args.pixel_dir) / f'pix_{r.daymet_key}.csv', wind[(r.wind_y, r.wind_x)],
-                     dst, args.work_root))
+                     dst, args.work_root, float(elev[r.daymet_key])))
     print(f'task {args.task}/{args.ntasks}: {len(jobs)} cells', flush=True)
     fails = 0
     with ProcessPoolExecutor(args.workers) as ex:
@@ -260,6 +279,7 @@ def main():
     r = sub.add_parser('run')
     r.add_argument('--wind-dir', required=True)
     r.add_argument('--pixel-dir', required=True)
+    r.add_argument('--elevation', required=True, help='cell_elevation.py output (daymet_key, elevation_m)')
     r.add_argument('--out-dir', required=True)
     r.add_argument('--task', type=int, default=0)
     r.add_argument('--ntasks', type=int, default=1)

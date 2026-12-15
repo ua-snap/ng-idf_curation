@@ -4,75 +4,52 @@ Each issue says what it is, how it affects the results, and what is open or plan
 
 ## Wetland canopies below DHSVM's 0.775 m limit
 
-**What it is.** The app runs the Wetland cover as a tree overstory over an understory. For the Alaska vegetation cluster the understory is 0.51 m tall and the trunk space is 0.5 of the overstory height. DHSVM's wind-profile code then needs an overstory at least (0.13 + 0.63) × 0.51 m / 0.5 = 0.775 m tall. Below that, DHSVM stops with error 48 ("Trunk space height below 'center' of lower boundary") and no curve is produced. The author's app behaves the same way: 54 of the 4,509 wetland cells in its own defaults table are below 0.775 m.
+**What it is.** The app runs the Wetland cover as a tree overstory over an understory. For the Alaska vegetation cluster the understory is 0.51 m tall and the trunk space is 0.5 of the overstory height. DHSVM's wind-profile code then needs an overstory at least (0.13 + 0.63) × 0.51 m / 0.5 = 0.775 m tall. Below that, DHSVM stops with error 48 ("Trunk space height below 'center' of lower boundary") and no curve is produced. The author's app behaves the same way: 54 of the 4,509 wetland cells in his defaults table (version of 8 Dec 2026) are below 0.775 m.
 
-**Impact.** The places below the limit have no curves for any dataset; they are named in the check results below. The coverage holds nodata for them, and the file metadata names them with the reason. Under the author's height rule, wetland heights come from shrub and herb pixels only, so many wetland places are affected, including places inside the author's own table.
+**Impact.** Under the author's final height rule (8 Dec 2026), a wetland cell takes the mean height of its LANDFIRE tree pixels, so only wetland places without any tree pixel stay below the limit. They have no curves for any dataset and are named in the check results below. The coverage holds nodata for them, and the file metadata names them with the reason. A single tree pixel is enough to give a wetland cell a tree-height canopy (several metres), so the rule is sensitive to a few pixels at the cell edge.
 
-**Open.**
-- The fix is the author's to choose. Two workarounds were tested at a few places:
-  - raising the height to 0.78 m gives results close to neighbouring taller wetland cells;
-  - running the place as Open gives much higher NG: 5–55% higher at Bethel and 28–150% higher at Utqiaġvik (100-year, 24-hour NG).
-- It is also open whether the Wetland class (trees over shrubs) is meant to represent treeless tundra wetland.
-- The author's republished table will show how many of his own wetland cells fall below the limit under his height rule.
+**Open.** The author calls this a class-definition problem: a wetland cell with only a low canopy should run without an overstory (like grassland, with the wetland understory and LAI). He will add that to the app; until then these places stay nodata. He has not said which height counts as too short for an overstory.
 
 **Detected by.**
 - `defaults` / `wetland canopies tall enough for DHSVM (0.775 m or more)`
 - `runs` / `runs completed`
 - `runs` / `every failure has a known cause`: this check fails if any run stops for another reason.
 
-## Provisional defaults: heights and moss not yet confirmed by the author
+## Defaults: the author's final rules
 
-**What it is.** Land cover, LAI and canopy height follow the rules the author described (H. Yan, Nov 2026); Appendix A.2 to A.4 give them in full. Places inside the author's Interior table take his land cover and LAI; all others are rebuilt (`defaults_source = rebuilt_provisional`). Three parts are not yet confirmed against the author's own output:
+**What it is.** Land cover, LAI and canopy height follow the rules the author gave (H. Yan, 18 Nov and 8 Dec 2026); Appendix A.2 to A.4 give them in full. Places inside the author's Interior table take his land cover, LAI and height from the version of his table he sent on 8 Dec 2026 (his app repository does not have it yet). All others are rebuilt with the same rules (`defaults_source = rebuilt_provisional`). Over all cells of his table:
 
-| Input | Status |
+| Input | Agreement with the author's table |
 |---|---|
-| Land cover | The author's rule. Agrees with his table at 97.8% of his 72,406 cells |
-| LAI | The author's rule. Reproduces his table's `max_LAI` exactly at 98% of his cells (check below) |
-| Height | The author's new rule (forest: tree pixels; other vegetated covers: shrub and herb pixels). His current table was made with an earlier rule, so the new heights can be checked only against the table he will republish. Applied to every place, including those inside his table |
-| Moss (NLCD 73, 74) | A class of its own, as the author confirmed. Run as DHSVM code 6 (grass), the code the app's Moss card sends; the author has not confirmed the code, LAI or height for moss. Lichen and moss rarely dominate a cell near a community |
+| Land cover | 97.8% of his 72,406 cells (from the same NLCD pixels counted per cell) |
+| LAI | Exact at every one of his vegetated cells, with his tile-edge and order-of-steps details (check below) |
+| Height | His final rule (evergreen, deciduous, mixed and wetland: tree pixels; other vegetated covers: shrub and herb pixels; the other life form when a cell has none). Median difference a few centimetres; it comes from which 30 m pixels count as inside a 1 km cell (check below) |
+| Moss (NLCD 73, 74) | A class of its own. Run as DHSVM code 6 (grass), the code the app's Moss card sends; the author says moss runs like any understory-only class and will add it to the app. No place is moss-dominated |
 
 **Impact.**
 - **Precipitation curves:** none. Land-cover parameters do not enter them.
-- **NG curves:** the new height rule changes heights by several metres in places (forest canopies taller, shrub and wetland canopies shorter), much more than the ±2 m that changed the 100-year NG depth by at most 1.5% in a sensitivity test. Wetland places below 0.775 m get no curves (see the first issue).
+- **NG curves:** rebuilt places can differ from what the author's table would give by the small height and LAI differences above; a wetland cell with a few tree pixels at its edge can come out short in one and tall in the other.
 - **Land cover:** places whose top two classes differ by less than 5% of the cell (`nlcd_margin`) could change class under a small change in method.
 
-**Planned.** Check the heights against the author's republished table, and the moss settings against his answer.
-
 **Detected by.**
-- `defaults` / `LAI rule reproduces the author's table (max_LAI, all cells)`
+- `defaults` / `LAI rule reproduces the author's table (max_LAI, all vegetated cells)`
+- `defaults` / `height rule reproduces the author's table (mean_height_m, all vegetated cells)`
 - `defaults` / `rebuilt land cover matches the author's table at his places`
 - `defaults` / `moss places run with the DHSVM class the app's Moss card sends (6, grass)`: shown only when a place is moss-dominated.
-- `defaults` / `every vegetated place has a canopy height`: shown only when a vegetated place has no EVH pixel of the life forms its cover uses, so that the app runs it as Open.
+- `defaults` / `every vegetated place has a canopy height`: shown only when a vegetated place has no EVH vegetation pixel at all, so that the app runs it as Open.
 
-## Daymet: wind cell rule
+## Daymet: wind cell and elevation from the author's scripts
 
-**What it is.** Daymet has no wind, so the author takes daily wind from the nearest WRF_historical 4 km cell. His script finds that cell by great-circle distance on the full WRF grid. Our pipeline uses the app's forcing-cell rule (nearest by unscaled degrees of latitude and longitude). For 48 of our 561 Daymet cells (48 places) the two rules pick different WRF cells.
+**What it is.** Daymet has no wind or radiation, so the author builds the 3-hourly series with MetSim and daily WRF wind. Two details now follow his scripts (they replace this pipeline's earlier choices):
+- **Wind cell:** the WRF_historical 4 km cell nearest to the Daymet cell by great-circle distance on the full WRF grid. The app's forcing-cell rule (unscaled degrees), used before, picks a different cell for 48 of our 561 Daymet cells.
+- **Elevation:** MetSim computes radiation and humidity from elevation. The author uses the mean elevation of each 1 km cell from a 90 m DEM (`daymet_1km_mean_elevation.csv`, sent on 8 Dec 2026; Interior Alaska only). We use his value where his file has the cell. Elsewhere we use the mean of the Copernicus GLO-90 DEM pixels within 0.5 km of the cell centre: GLO-90 is the only 90 m DEM on OpenTopography north of 60° N, and over his cells this mean matches his values without bias (median difference about 0.1–0.2 m). The Daymet pixel elevation, used before, differed from his by −60 to +90 m.
 
-**Impact.**
-- Affects the Daymet curves of those 48 places only.
-- At the 50 cells shared with the author's files, the daily wind differs at 5 cells, all among the 48. On single days the difference is up to 7.6 m/s.
-- Wind does not change precipitation, so P curves are unaffected.
-- The effect on NG curves has not been measured.
+**Impact.** Wind, radiation and humidity of the Daymet series; precipitation and temperature are not affected. At the cells shared with the author's files, the checks below compare every variable.
 
-**Planned.** Switch to the author's great-circle rule, then rerun the Daymet validation against his files.
-
-**Detected by.** `forcing_Daymet` / `wind matches the author's files`
-
-## Daymet: elevation used for radiation and humidity
-
-**What it is.** MetSim computes shortwave and longwave radiation and humidity using the cell's elevation. The author uses the mean elevation of each 1 km cell, from a file we do not have (`daymet_1km_mean_elevation.csv`; its DEM is not known to us). We use the Daymet pixel elevation that the Daymet single-pixel service reports.
-
-**Impact.**
-- Affects all Daymet curves, slightly.
-- At the 50 shared cells, the largest differences from the author's files are 2.04 W/m² for SW, 0.12 W/m² for LW and 0.33 percentage points for RH.
-- The SW bias per cell is between −0.43 and +0.31 W/m², at most 0.3%.
-- The SW differences correspond to elevation differences of −60 to +90 m.
-- Precipitation and temperature are not affected.
-- The effect on NG curves has not been measured. It is expected to be small next to the defaults effects above.
-
-**Planned.** Use the cell-mean elevation once the file, or the DEM and method behind it, is available. Then rerun the Daymet validation.
-
-**Detected by.** `forcing_Daymet` / `SW/LW/RH match the author's files`
+**Detected by.**
+- `forcing_Daymet` / `cell-mean elevation for every Daymet cell`
+- `forcing_Daymet` / `wind matches the author's files`
+- `forcing_Daymet` / `SW/LW/RH match the author's files where T matches`
 
 ## Daymet: temperature residual and the tmax/tmin swap
 
@@ -81,7 +58,7 @@ Each issue says what it is, how it affects the results, and what is open or plan
 - None of the 561 Daymet series we use has such a day between 3 March 1989 and 30 September 2021, so the swap would not change our inputs.
 - Separately, temperature differs from the author's files at 3 of the 50 shared cells, by at most 0.026 °C. Its cause has not been identified.
 
-**Impact.** Negligible. At most 0.026 °C at 3 Interior cells; the other 47 shared cells match to 0.0001 °C.
+**Impact.** Negligible. At most 0.026 °C at 3 Interior cells; the other 47 shared cells match to 0.0001 °C. MetSim computes longwave and humidity from temperature, so at those 3 cells LW differs by up to 0.07 W/m² and RH by up to 0.14 points; every variable of the other 47 cells matches the author's files to the last printed digit.
 
 **Planned.** Add the swap so the code matches the author's script.
 
@@ -97,22 +74,24 @@ Each issue says what it is, how it affects the results, and what is open or plan
 
 ## Land-cover scenarios: provisional LAI and canopy height
 
-**What it is.** The coverages have a `land_cover` axis with the ten land covers of the app's Point Mode, so that a curve can be shown for a place as it is and as it would be with another cover (after a fire, clearing or development). Each place's default land cover is its usual run, with the LAI and canopy height of its cell. The other covers are the same place run again with that cover. The author has not yet said which LAI and canopy height go with a changed cover. Until he does, they are a stand-in:
+**What it is.** The coverages have a `land_cover` axis with the ten land covers of the app's Point Mode, so that a curve can be shown for a place as it is and as it would be with another cover (after a fire, clearing or development). Each place's default land cover is its usual run, with the LAI and canopy height of its cell. The other covers are the same place run again with that cover.
+
+The author's answer (8 Dec 2026): one regional set of values per class, with tables for Interior Alaska: overstory and understory height, the maximum LAI of each layer, and monthly LAI ratios for each layer. The app cannot take those yet: it uses one set of monthly ratios for both layers and takes the understory from its class table, which is still the CONUS one. Until that is settled the other covers use a stand-in:
 
 | Cover | LAI and canopy height |
 |---|---|
 | Open | 0 and 0 m, as the app sets them |
-| Evergreen, deciduous, mixed, crop, grass, shrub, pasture, wetland | The median over the cells of that class in the author's Interior table (`gridcell_current_lulc.csv`) |
+| Evergreen, deciduous, mixed, crop, grass, shrub, pasture, wetland | The median over the cells of that class in the author's Interior table (`gridcell_current_lulc.csv`, version of 8 Dec 2026) |
 | Moss | Run as DHSVM class 6 (grass), the code the app's Moss card sends, with the grass medians: the table has no moss cells |
 
-The live app keeps a cell's own LAI and height when the user picks another cover (Open sets both to 0). That can't serve here: about half the places are Open, with LAI 0 and height 0, so a changed forest cover would have no leaves and no height. The stand-in values are in the check results below and in `ngidf_places_landcover_inputs.csv`. Every land cover counts as plausible at every place for now.
+The live app keeps a cell's own LAI and height when the user picks another cover (Open sets both to 0). That can't serve here: about half the places are Open, with LAI 0 and height 0, so a changed forest cover would have no leaves and no height. The stand-in values are in the check results below and in `ngidf_places_landcover_inputs.csv`. Every land cover counts as plausible at every place: the author leaves plausibility to the users, and notes that the understory-only covers give very similar NG curves.
 
 **Impact.**
 - **Precipitation curves:** none. They don't depend on land cover; a QA check confirms that they are the same for every cover.
-- **NG curves of the changed covers:** provisional, and they will change with the author's rule. The curves of each place's default land cover are not affected.
+- **NG curves of the changed covers:** provisional, and they will change with the final values. The curves of each place's default land cover are not affected.
 - **Scope:** the other covers are run only for the places named in the `runs_landcover` checks (a test of the land-cover axis). For the other places, only their default land cover has values.
 
-**Planned.** Replace the stand-in with the author's rule for LAI and canopy height, and his view of which covers are plausible where. Then run the other covers at every place.
+**Planned.** Use the author's regional values once the app takes them (or decide to apply them in this pipeline), and decide on values for regions outside the Interior. Then run the other covers at every place.
 
 **Detected by.**
 - `runs_landcover` / `LAI and canopy height of the changed covers`
@@ -134,23 +113,25 @@ The live app keeps a cell's own LAI and height when the user picks another cover
 
 **Update (H. Yan, 30 Nov 2026).** The author confirmed the problem. In these WRF files the bucket is checked only every 6 hours (00, 06, 12 and 18 UTC), so between checks the accumulated rain can pass 100 mm and a check can count more than one reset. His updated scripts now use the same formula as ours. Once he regenerates his station files, his app's rain and curves will agree with ours on these hours.
 
-**Planned.** Compare our forcing with his regenerated station files when he shares them.
+**Update (H. Yan, 8 Dec 2026).** He has regenerated his WRF and CESM station files with the fix (on NERSC). Our local copy of his files, used only for validation, is from before.
+
+**Planned.** Compare our forcing with his regenerated station files once we have a copy.
 
 **Detected by.** `forcing_<dataset>` / `P matches the author to the printed precision`, for each of the 11 WRF/CESM datasets. Hours where the author's file has 0 and ours has 50 mm or more are counted separately (`P_known_bucket_reset`), and they turn the check into a warning with an explanation. Only cells shared with the author's files are checked.
 
-## WRF humidity formula (reproduced)
+## WRF humidity formula (fixed by the author, 8 Dec 2026)
 
-**What it is.** The archive labels `Q2` "QV at 2 M" (kg/kg), a water-vapour mixing ratio. The author's RH formula, e = Q2 · PSFC / (0.622 + 0.378 · Q2), is the form for specific humidity. For a mixing ratio the denominator would be 0.622 + Q2. We reproduce the author's formula, so our files match his.
+**What it is.** The archive labels `Q2` "QV at 2 M" (kg/kg), a water-vapour mixing ratio. The author's scripts used e = Q2 · PSFC / (0.622 + 0.378 · Q2), the form for specific humidity. He confirmed this was a bug and fixed it on 8 Dec 2026: e = Q2 · PSFC / (0.622 + Q2). This pipeline uses the fixed formula. His station files on our side are from before the fix, so the RH check recomputes RH from the same raw values with his earlier formula to compare exactly, and reports the size of the change.
 
-**Impact.** RH can be lower than with the mixing-ratio form, by up to about 1 percentage point. Applies to all WRF and CESM datasets. Precipitation is not affected.
+**Impact.** RH is lower than with the earlier formula, by about 0.2–0.3 percentage points on average and at most about 1.3 (tested at 6 cells of WRF historical and CESM historical LE2), in all WRF and CESM datasets. Precipitation is not affected.
 
-**Open.** Whether the author intends the specific-humidity form.
-
-**Detected by.** None. The forcing checks confirm that we match the author.
+**Detected by.**
+- `forcing_<dataset>` / `RH matches the author's files with his earlier humidity formula`
+- `forcing_<dataset>` / `RH change from the humidity fix`
 
 ## The coming soil-temperature version of DHSVM
 
-**What it is.** The author is releasing a DHSVM version with soil temperature and updated snow parameters, planned for the end of 2026. It needs a 30-year spin-up. It is developed on the `add_Tsoil` branch of his repository. Compared with the pinned commit `a582a5c`, that branch also changes:
+**What it is.** The author is releasing a DHSVM version with soil temperature and updated snow parameters, planned for the end of 2026. It needs a 30-year spin-up, done by putting 30 repeated years in front of each forcing series and keeping only the last 30 years of a 60-year run (for WRF historical: 1989–1999 three times). It is developed on the `add_Tsoil` branch of his repository. Compared with the pinned commit `a582a5c`, that branch also changes:
 - `get_IDF.R`: the confidence interval goes from **90% (5th–95th percentiles) to 95% (2.5th–97.5th percentiles)**;
 - the DHSVM configuration template: new keys `SOIL TEMPERATURE MODEL = TRUE` and `Surface Emissivity`;
 - `extract_AM.py`: adds active-layer depth for Daymet.
@@ -185,11 +166,13 @@ The live app keeps a cell's own LAI and height when the user picks another cover
 | `app` | App checkout, from `hydro-yan/NG_IDF_AWS` | 17 Nov 2026, before the `ua-snap/NG_IDF` mirror existed | Commit equals `a582a5c`; no local changes; wrapper assumptions hold |
 | `env_ngidf`, `env_msim` | Run and MetSim environments | 17 Nov 2026 | Package lists equal the lock files |
 | `env_geo`, `env_report` | Raster and report environments | 19 Nov 2026 | Package lists equal the lock files |
-| `forcing_<dataset>` (12) | WRF, CESM and Daymet station files | 17 Nov 2026, curation commit `6822576`; the assemble code is unchanged since | WRF/CESM re-validated to the printed digit; Daymet with the differences above |
+| `extract_<dataset>` (11) | Raw WRF and CESM values of the forcing cells, one file per year | 17 Nov 2026, curation commit `6822576`; the extraction code is unchanged since | Every year present; cell index, grid rows and columns and the variables equal the current place table |
+
+The station files themselves (`forcing_<dataset>`) are produced by this pipeline from these raw values.
 
 **Impact.** No known effect on values. The adopted outputs pass the same checks as new ones. What is missing is that this pipeline did not itself produce them.
 
-**Open.** Whether to regenerate them. Regenerating the WRF/CESM forcing means reading about 30 TB from the archive.
+**Open.** Whether to regenerate them. Regenerating the raw WRF/CESM values means reading about 30 TB from the archive.
 
 **Detected by.** `<stage>` / `outputs produced by this pipeline (not adopted)`, on each stage listed above.
 
@@ -221,14 +204,14 @@ We reproduce the following behaviours of the app because the curves must be the 
 - **One snow parameter set for Alaska.** All Alaska rows of the app's snow-parameter table are identical, so every place uses the same values.
 - **No CI for the CESM ensemble mean.** The ensemble mean is the mean of the 4 members' fitted depths, with the member range, and has no confidence interval, as in the app.
 
-## Open question: forest canopy and snowmelt
+## Forest canopy and snowmelt
 
 **What it is.** In a separate test of the land around Juneau (not part of the delivered results; Juneau itself is Open), the 100-year, 24-hour NG depth from Daymet was:
 - under evergreen forest: 88–98 mm at every elevation;
 - on open and shrub ground: from about 130 mm at low elevation to 270–310 mm higher up.
 
-**Impact.** It is not known whether this canopy damping of snowmelt extremes is realistic for coastal forest or comes from the parameters. It bears on the 96 places whose land cover is evergreen.
+**Impact.** The author (8 Dec 2026) attributes this to land cover, not elevation: evergreen forest intercepts more snow, which lowers NG, and DHSVM itself has no elevation parameter (elevation effects come from the forcing). Shrub and open ground behave alike because the understory has little effect. It bears on the 96 places whose land cover is evergreen.
 
-**Open.** The author's view on whether this behaviour is expected and validated.
+**Open.** Not yet checked: the annual maxima of W under evergreen at different cells and elevations, as the author suggests.
 
 **Detected by.** None.

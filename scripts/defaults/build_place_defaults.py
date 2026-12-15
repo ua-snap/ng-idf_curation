@@ -1,26 +1,30 @@
 """Per-place DHSVM defaults (land cover, LAI, canopy height) for the Phase 1 runs.
 
-The author's rules (H. Yan, email of 18 Nov 2026), applied to each place's Daymet 1 km cell:
+H. Yan's rules (emails of 18 Nov and 8 Dec 2026), applied to each place's Daymet 1 km cell:
   land cover  NLCD 2016 AK: count the 30 m pixels in the cell, group them into the app's 10
               classes (73 lichens and 74 moss form "moss"), and take the most common class
   LAI         GLASS LAI 2016 V60 500 m: largest monthly mean of the 4-pixel cell sample
               (cell_lai.py)
-  height      LANDFIRE 2016 Remap EVH, by the dominant class: forest (evergreen, deciduous,
-              mixed) = mean height of the tree pixels; other vegetated classes = mean height
-              of the shrub and herb pixels; open = none
-  Rounded to 2 dp like the author's table.
+  height      LANDFIRE 2016 Remap EVH, by the dominant class: evergreen, deciduous, mixed and
+              wetland = mean height of the tree pixels; shrub, grass, crop, pasture and moss = mean
+              height of the shrub and herb pixels. A cell with no pixels of that life form takes the
+              other life form's mean; a cell with no EVH vegetation pixel at all runs as open.
+              Open = height 0 and LAI 0.
+  Rounded to 2 dp like H. Yan's table.
 
 Sources (defaults_source):
-  author_table         the place's cell is in the author's table (static/gridcell_current_lulc.csv):
-                       land cover and LAI from the table, as the app fills them in; height from the
-                       rule above, because the table's heights were made by his earlier rule (mean of
-                       the tree mean and the shrub mean) and he will republish them
-  rebuilt_provisional  all other places: everything from the rules above. Provisional until his
-                       republished table confirms them; moss runs as DHSVM code 6 (grass), the code
-                       the app's Moss card sends, which he has not confirmed
+  author_table         the place's cell is in H. Yan's table (gridcell_current_lulc.csv, the version
+                       of 8 Dec 2026 made with the rules above): land cover, LAI and height from the
+                       table, as the app fills them in
+  rebuilt_provisional  all other places: everything from the rules above. Moss runs as DHSVM code 6
+                       (grass), the code the app's Moss card sends; H. Yan will add moss to the app
 Then the app's own rules (app.py /api/gridcell-lulc): missing LAI or height -> open; open -> LAI = height = 0.
 
+Optionally, the same height rule over every cell of H. Yan's table (his land cover, our EVH counts),
+for the defaults stage to compare with his heights.
+
 Usage: build_place_defaults.py <places_csv> <author_table_csv> <work_dir> <out_csv>
+                               [<table_cells_evh_npz> <table_heights_out_csv>]
 """
 import sys
 
@@ -33,7 +37,7 @@ LULC_TO_DHSVM_CODE = dict(open=1, evergreen=2, deciduous=3, mixed=4, crop=5, gra
 NLCD_TO_LABEL = {11: 'open', 12: 'open', 21: 'open', 22: 'open', 23: 'open', 24: 'open', 31: 'open',
                  41: 'deciduous', 42: 'evergreen', 43: 'mixed', 51: 'shrub', 52: 'shrub',
                  71: 'grass', 72: 'grass', 73: 'moss', 74: 'moss', 81: 'pasture', 82: 'crop', 90: 'wetland', 95: 'wetland'}
-FOREST = {'evergreen', 'deciduous', 'mixed'}
+TREE_CLASSES = {'evergreen', 'deciduous', 'mixed', 'wetland'}  # height from tree pixels
 
 
 def evh_lifeform(code):
@@ -47,16 +51,28 @@ def evh_lifeform(code):
     return None, np.nan
 
 
-def height_for(cover, counts):
-    """Mean EVH height of the lifeforms the dominant class uses; nan when it has none of them."""
-    if cover in FOREST:
-        use = evh_life == 'tree'
-    elif cover in ('open', 'unavailable'):
+def decode(values):
+    """EVH codes of a counts file -> (life form, height m) arrays."""
+    life, h = map(np.array, zip(*[evh_lifeform(int(v)) for v in values]))
+    return life, h.astype(float)
+
+
+def height_for(cover, counts, life=None, h=None):
+    """Mean EVH height of the life form the dominant class uses (tree, or shrub + herb); the other life
+    form's mean when the cell has none of it; nan when the cell has no EVH vegetation pixel at all.
+    `counts` are pixel counts per EVH code; `life`, `h` decode those codes (default: the place counts)."""
+    if cover in ('open', 'unavailable'):
         return np.nan
-    else:
-        use = (evh_life == 'shrub') | (evh_life == 'herb')
-    n = counts[use]
-    return float((evh_h[use] * n).sum() / n.sum()) if n.sum() > 0 else np.nan
+    life = evh_life if life is None else life
+    h = evh_h if h is None else h
+    tree = life == 'tree'
+    low = (life == 'shrub') | (life == 'herb')
+    order = (tree, low) if cover in TREE_CLASSES else (low, tree)
+    for use in order:
+        n = counts[use]
+        if n.sum() > 0:
+            return float((h[use] * n).sum() / n.sum())
+    return np.nan
 
 
 def r2(x):
@@ -64,11 +80,14 @@ def r2(x):
 
 
 places_csv, table_csv, work, out_csv = sys.argv[1:5]
+table_evh_npz, table_heights_csv = (sys.argv[5:7] + [None, None])[:2]
 places = pd.read_csv(places_csv)
 table = pd.read_csv(table_csv)
 nlcd = np.load(f'{work}/nlcd2016_counts.npz')
 evh = np.load(f'{work}/evh2016_counts.npz')
-lai = pd.read_csv(f'{work}/glass_lai.csv')
+# exact parsing: pandas' default float parser can be off by one unit in the last place, which moves values
+# that are exactly halfway (x.xx5) to the other side when rounded to 2 dp
+lai = pd.read_csv(f'{work}/glass_lai.csv', float_precision='round_trip')
 key = lambda la, lo: (round(float(la), 5), round(float(lo), 5))
 nlcd_idx = {key(a, b): i for i, (a, b) in enumerate(zip(nlcd['lat'], nlcd['lon']))}
 evh_idx = {key(a, b): i for i, (a, b) in enumerate(zip(evh['lat'], evh['lon']))}
@@ -76,8 +95,7 @@ lai_map = {key(a, b): v for a, b, v in zip(lai.latitude, lai.longitude, lai.lai)
 tab = {key(a, b): r for a, b, r in zip(table.latitude, table.longitude, table.itertuples(index=False))}
 labels = sorted(set(NLCD_TO_LABEL.values()))
 nlcd_vals, nlcd_cnt = nlcd['values'], nlcd['counts']
-evh_life, evh_h = map(np.array, zip(*[evh_lifeform(int(v)) for v in evh['values']]))
-evh_h = evh_h.astype(float)
+evh_life, evh_h = decode(evh['values'])
 evh_cnt = evh['counts']
 
 rows = []
@@ -117,9 +135,8 @@ for p in places.itertuples(index=False):
              rebuilt_land_cover=rb_cover, rebuilt_lai=rb_l, rebuilt_height_m=rb_h)
     if k in tab:
         t = tab[k]
-        cover, l, src = str(t.dominant_LULC).strip().lower(), float(t.max_LAI), 'author_table'
-        h = r2(height_for(cover, e))
-        r.update(table_height_m=float(t.mean_height_m))
+        cover, l, h, src = str(t.dominant_LULC).strip().lower(), float(t.max_LAI), float(t.mean_height_m), 'author_table'
+        r.update(rule_height_m=r2(height_for(cover, e)))  # our rule on our pixel counts, for comparison
     else:
         src = 'rebuilt_provisional'
         cover, l, h = rb_cover, rb_l, rb_h
@@ -140,3 +157,27 @@ print('run as open for lack of a height or LAI:',
       df.loc[(df.land_cover == 'open') & (df.source_land_cover != 'open'), 'id'].tolist())
 print('moss:', df.loc[df.land_cover == 'moss', 'id'].tolist())
 print('near-tie land cover (margin < 0.05):', int((df.nlcd_margin < 0.05).sum()))
+
+if table_evh_npz:
+    # the height rule over every cell of H. Yan's table, with his land cover and our EVH counts
+    # (vectorized height_for: the tree mean and the shrub + herb mean of every cell, then the class picks)
+    te = np.load(table_evh_npz)
+    t_life, t_h = decode(te['values'])
+    cnt = te['counts'].astype(float)
+    tree, low = t_life == 'tree', (t_life == 'shrub') | (t_life == 'herb')
+    n_tree, n_low = cnt[:, tree].sum(1), cnt[:, low].sum(1)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        m_tree = np.where(n_tree > 0, cnt[:, tree] @ t_h[tree] / n_tree, np.nan)
+        m_low = np.where(n_low > 0, cnt[:, low] @ t_h[low] / n_low, np.nan)
+    tidx = {key(a, b): i for i, (a, b) in enumerate(zip(te['lat'], te['lon']))}
+    ix = np.array([tidx[key(a, b)] for a, b in zip(table.latitude, table.longitude)])
+    cover = table.dominant_LULC.str.strip().str.lower().to_numpy()
+    first = np.where(np.isin(cover, list(TREE_CLASSES)), m_tree[ix], m_low[ix])
+    second = np.where(np.isin(cover, list(TREE_CLASSES)), m_low[ix], m_tree[ix])
+    rule = np.where(np.isfinite(first), first, second)
+    rule = np.where(cover == 'open', 0.0, np.round(rule, 2))
+    pd.DataFrame(dict(latitude=table.latitude, longitude=table.longitude, land_cover=cover,
+                      table_height_m=table.mean_height_m, rule_height_m=rule,
+                      tree_pixels=n_tree[ix].astype(int), shrub_herb_pixels=n_low[ix].astype(int))
+                 ).to_csv(table_heights_csv, index=False)
+    print('table heights:', len(table), 'cells')

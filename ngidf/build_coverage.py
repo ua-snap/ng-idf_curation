@@ -9,12 +9,12 @@ Outputs (netCDF4, ready for wcst_import general_coverage):
                       bands: xi, alpha (mm), n_fit: the Gumbel fit behind each curve of ngidf_places.
                       Its metadata gives the formulas and the k table that turn them back to the
                       curve and its CI, so whoever serves it needs nothing else.
-  ngidf_places_inputs.csv            per place: location, forcing cells, its own land cover, LAI, height
+  ngidf_places_inputs.csv            per place: location, forcing cells, its default land cover, LAI, height
   ngidf_places_landcover_inputs.csv  per place and land cover with curves or runs: the run's inputs
 
-land_cover is the app's ten Point Mode classes (ngidf/landcover.py CLASSES). A place's own class holds
-its own runs (runs root); the other classes hold the land-cover scenario runs (landcover runs root),
-where they were run. The attribute current_land_cover maps each location to its own class.
+land_cover is the app's ten Point Mode classes (ngidf/landcover.py CLASSES). A place's default land cover
+holds its runs from the runs root; the other classes hold the land-cover scenario runs (landcover runs root),
+where they were run. The attribute current_land_cover maps each location to its default land cover.
 
 Every axis is an integer index with an `encoding` attribute (a Python-literal dict
 from index to label), the convention the SNAP data API decodes.
@@ -67,7 +67,7 @@ AM_DATASETS = [d for d in DATASETS if d[2] == 'full' and d[1] is not None]
 METHOD = (
     "These curves reproduce the NG-IDF web application of Hongxiang Yan (PNNL), "
     "{upstream}, branch {branch}, commit {commit}, exactly as implemented. "
-    "SNAP did not change any scientific choice: we are not hydrologists, so the author's method is used 100 percent. "
+    "SNAP did not change any scientific choice: we are not hydrologists, so H. Yan's method is used 100 percent. "
     "For each place and forcing dataset the app's own code was run: dhsvm_idf.generate_ng_idf writes the DHSVM 3.2 "
     "configuration for a 3x3 point domain, DHSVM 3.2 (built from the app's source) simulates the full period, "
     "extract_AM.extract_AM_data computes water-year annual maxima of moving-window sums for 1, 3, 6, 12, 24, 48 and 72 hours "
@@ -79,11 +79,15 @@ METHOD = (
 ADAPTATIONS = (
     "Batch adaptations (no effect on the method): "
     "(1) a wrapper calls the app functions directly instead of the web form, reproducing the form's rounding of inputs; "
-    "(2) land cover, LAI and canopy height come from the author's Interior Alaska table where a place is inside it, "
-    "and otherwise from a statewide rebuild of that table from the same sources (NLCD 2016, GLASS LAI 2016, LANDFIRE 2016 EVH) "
-    "on the same Daymet 1 km grid; see defaults_source per location; "
-    "(3) WRF and CESM forcing was extracted for each 4 km cell from the NNA archive with the author's conversions, "
-    "validated against the author's own station files to their text precision; "
+    "(2) land cover, LAI and canopy height come from H. Yan's Interior Alaska table (his version of 8 December 2026) "
+    "where a place is inside it, and otherwise from a statewide rebuild with his rules from the same sources "
+    "(NLCD 2016, GLASS LAI 2016, LANDFIRE 2016 EVH) on the same Daymet 1 km grid, which reproduces his table's LAI "
+    "exactly and its heights to a few centimetres; see defaults_source per location; "
+    "(3) WRF and CESM forcing was extracted for each 4 km cell from the NNA archive with H. Yan's conversions, "
+    "including his fixes of 30 November 2026 (rain on bucket-reset hours) and 8 December 2026 (relative humidity "
+    "from Q2 as a mixing ratio), and validated against his station files to their text precision; Daymet forcing "
+    "was rebuilt with his recipe (Daymet daily data, MetSim with the 1 km cell-mean elevation, daily WRF wind), "
+    "using his elevation file where it has the cell and the Copernicus GLO-90 DEM elsewhere; "
     "(4) snow parameters are the single Alaska parameter set in the app's table; "
     "(5) a fixed random seed per run before get_IDF.R makes the bootstrap confidence interval reproducible; "
     "(6) the forcing cell is chosen with the app's own nearest-cell rule over the full 4 km grid."
@@ -299,7 +303,7 @@ def build(args):
     ai = {k: i for i, (k, *_) in enumerate(AM_DATASETS)}
     epoch = dt.date(1970, 1, 1)
 
-    # where each (place, land cover) entry comes from: the place's own class from its own runs, the others
+    # where each (place, land cover) entry comes from: the place's default land cover from its runs, the others
     # from the scenario runs (only those that were run)
     own = {}
     if defaults is not None:
@@ -375,7 +379,7 @@ def build(args):
             found = fill(li, c, sources[(pid, c)])
             if found:
                 lc_counts[lc] += 1
-            if own.get(pid) == c:      # counts per dataset: the places' own covers, as in Phase 1A
+            if own.get(pid) == c:      # counts per dataset: the places' default land covers, as in Phase 1A
                 for key in found:
                     counts[key] = counts.get(key, 0) + 1
 
@@ -397,13 +401,13 @@ def build(args):
     scenario_ids = sorted(table[table.run].id.unique()) if table is not None else []
     scope = ('the other land covers were run for every place with a land cover' if landcover.SCOPE == 'all' else
              f"the other land covers were run only for {', '.join(scenario_ids) or 'no place'} (a test of the "
-             'land-cover axis); for the other places only their own land cover has values')
+             'land-cover axis); for the other places only their default land cover has values')
     common = dict(
         method=METHOD.format(commit=commit, upstream=model['UPSTREAM_REPO'].removesuffix('.git'),
                              branch=model['UPSTREAM_BRANCH'], ci=ci, nsim=nsim),
         batch_adaptations=ADAPTATIONS, reproduced_app_behaviours=QUIRKS,
         land_cover_axis=('The land_cover axis holds the ten land covers of the app\'s Point Mode. '
-                         'current_land_cover gives, for each location with a land cover, the index of its own cover; '
+                         'current_land_cover gives, for each location with a land cover, the index of its default land cover; '
                          'the other indices are the same place with its land cover changed. '
                          + landcover.RULE_TEXT + f' In this file {scope}.'),
         land_cover_descriptions=json.dumps({k: f'{label} (DHSVM vegetation class {code})'

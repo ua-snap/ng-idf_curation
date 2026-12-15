@@ -1,5 +1,6 @@
 #!/bin/bash
-# Pipeline stage job (forcing_<dataset>): assemble station files and/or validate against the author's files.
+# Pipeline stage job (forcing_<dataset>): assemble station files from the extract stage's raw blocks, and/or
+# validate them against H. Yan's files.
 # Args: <job.env> assemble|validate
 #SBATCH --job-name=ngidf-fassemble
 #SBATCH --partition=t2small
@@ -22,8 +23,9 @@ case $DATASET in
 esac
 if [[ $mode == assemble ]]; then
     /usr/bin/time -v python -I "$REPO/ngidf/forcing.py" assemble --dataset "$DATASET" --places "$PLACES_CSV" \
-        --block-dir "$STAGE_DIR/blocks" --out-dir "$OUT" --workers 8
+        --block-dir "$BLOCKS_DIR" --out-dir "$OUT" --workers 8
 fi
 python -I "$REPO/ngidf/forcing.py" validate --ours-dir "$OUT/$DATASET" --ref-dir "$ref" \
-    --places "$PLACES_CSV" --json "$OUT/validation.json" > "$STAGE_DIR/logs/validation.txt"
+    --places "$PLACES_CSV" --block-dir "$BLOCKS_DIR" --dataset "$DATASET" --json "$OUT/validation.json" \
+    > "$STAGE_DIR/logs/validation.txt"
 tail -2 "$STAGE_DIR/logs/validation.txt"

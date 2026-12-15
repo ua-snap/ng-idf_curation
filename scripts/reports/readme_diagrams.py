@@ -55,7 +55,7 @@ def svg(w, h, body, title):
 # ------------------------------------------------------------------------------------------ overview
 OVERVIEW = [  # (title, line 1, line 2, style)
     ('NG-IDF app code', 'Python + R,', 'no Docker', 'stage'),
-    ('Pipeline', '26 stages, about', '7,000 model runs', 'stage'),
+    ('Pipeline', '37 stages, about', '7,000 model runs', 'stage'),
     ('Package', 'QC report (PDF) and', 'Rasdaman files', 'prod'),
     ('Rasdaman (Zeus)', 'fit coverages,', 'ingested by hand', 'serve'),
     ('SNAP API', 'curve and band', 'from ξ, α and k', 'serve'),
@@ -103,11 +103,13 @@ PIPELINE = [
     ]),
     ('Prepare the inputs (side by side)', [
         ('defaults', 'Land cover, LAI, height', ['raw/nlcd_2016_ak/', 'raw/glass_lai_2016_500m/',
-                                                'raw/landfire_evh_2016_ak/', "H. Yan's custom tables (in the app)"],
+                                                'raw/landfire_evh_2016_ak/', "raw/hyan_20261208/  (H. Yan's table)"],
          ['out/place_defaults.csv'], 'stage'),
-        ('forcing (12)', 'Weather for every cell', ['/import/beegfs/CMIP6/arctic-cmip6/',
-                                                    'NG-IDL-Full-Forcing/whole_AK_forcing/',
-                                                    'raw/daymet_v4_pixels/'],
+        ('extract (11)', 'Raw WRF/CESM values', ['/import/beegfs/CMIP6/arctic-cmip6/',
+                                                'NG-IDL-Full-Forcing/whole_AK_forcing/'],
+         ['out/<dataset>/block_<year>.npz'], 'stage'),
+        ('forcing (12)', 'Weather for every cell', ['raw/daymet_v4_pixels/', 'raw/glo90_dem/',
+                                                    "raw/hyan_20261208/  (elevation)"],
          ['out/<dataset>/data_<lat>_<lon>', "out/validation.json  (vs H. Yan's files)"], 'stage'),
         ('dhsvm', 'Compile DHSVM 3.2 from source', [], ['out/DHSVM3.2'], 'stage'),
     ]),
@@ -136,8 +138,9 @@ PIPELINE = [
 # The earlier stages each one reads (ngidf/pipeline.py, Stage.needs, without the environment stages)
 USES = {
     'places': ['inputs', 'app'],
-    'defaults': ['places', 'app'],
-    'forcing (12)': ['places', 'inputs'],
+    'defaults': ['places'],
+    'extract (11)': ['places'],
+    'forcing (12)': ['extract (11)', 'places', 'inputs'],
     'dhsvm': ['app (its DHSVM source)'],
     'reference': ['app', 'dhsvm', 'places'],
     'runs': ['places', 'defaults', 'forcing (12)', 'dhsvm', 'app', 'reference'],

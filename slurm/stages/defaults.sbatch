@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pipeline stage job (defaults): NLCD / LANDFIRE EVH / GLASS LAI per 1 km defaults cell, then the app's rules.
+# Pipeline stage job (defaults): NLCD / LANDFIRE EVH / GLASS LAI per 1 km defaults cell, then H. Yan's and the app's rules.
 #SBATCH --job-name=ngidf-defaults
 #SBATCH --partition=t2small
 #SBATCH --qos=tier2
@@ -22,11 +22,12 @@ PY
 python -I "$REPO/scripts/defaults/cell_counts.py" "$NLCD_RASTER" "$cells" "$work/nlcd2016_counts.npz" & p1=$!
 python -I "$REPO/scripts/defaults/cell_counts.py" "$EVH_RASTER" "$cells" "$work/evh2016_counts.npz" & p2=$!
 python -I "$REPO/scripts/defaults/cell_lai.py" "$GLASS_DIR" "$cells" "$work/glass_lai.csv" & p3=$!
-# check: the same LAI rule over every cell of the author's table, compared with his max_LAI by the stage
+# check: the same LAI and height rules over every cell of H. Yan's table, compared with his values by the stage
 table_cells=$STAGE_DIR/table_cells.csv
 python -I -c "import sys, pandas as pd; pd.read_csv(sys.argv[1])[['latitude', 'longitude']].to_csv(sys.argv[2], index=False)" \
-    "$APP_DIR/static/gridcell_current_lulc.csv" "$table_cells"
+    "$AUTHOR_TABLE" "$table_cells"
 python -I "$REPO/scripts/defaults/cell_lai.py" "$GLASS_DIR" "$table_cells" "$OUT/table_lai.csv" & p4=$!
-wait $p1; wait $p2; wait $p3; wait $p4
-python -I "$REPO/scripts/defaults/build_place_defaults.py" "$PLACES_CSV" "$APP_DIR/static/gridcell_current_lulc.csv" \
-    "$work" "$OUT/place_defaults.csv"
+python -I "$REPO/scripts/defaults/cell_counts.py" "$EVH_RASTER" "$table_cells" "$work/table_evh2016_counts.npz" & p5=$!
+wait $p1; wait $p2; wait $p3; wait $p4; wait $p5
+python -I "$REPO/scripts/defaults/build_place_defaults.py" "$PLACES_CSV" "$AUTHOR_TABLE" \
+    "$work" "$OUT/place_defaults.csv" "$work/table_evh2016_counts.npz" "$OUT/table_heights.csv"

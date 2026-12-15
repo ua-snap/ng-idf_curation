@@ -56,7 +56,7 @@ STEPS = [
               'the same files, ours are compared with his line by line.',
          inputs=[('WRF climate simulations (4 km)', 'in-wrf'), ('CESM large-ensemble members', 'in-wrf'),
                  ('Daymet observations (1 km)', 'in-daymet')],
-         output='Weather series', stages=None),   # every forcing_* stage
+         output='Weather series', stages=None),   # every extract_* and forcing_* stage
     dict(id='model', title='Prepare and check the model',
          what="Download the author's NG-IDF app at the exact version named in this run, read its method "
               'settings from the code, compile the DHSVM model, and rerun a few places on the author\'s own '
@@ -367,7 +367,7 @@ def worst(statuses):
 
 def step_stages(step, reps, plan):
     if step['stages'] is None:
-        return [s['stage'] for s in plan if s['stage'].startswith('forcing_')]
+        return [s['stage'] for s in plan if s['stage'].startswith(('extract_', 'forcing_'))]
     return step['stages']
 
 

@@ -1,22 +1,20 @@
-"""Extract WRF/CESM hourly forcing for the Phase 1 cells without writing per-cell files
-for the whole grid.
+"""WRF/CESM hourly DHSVM station files for the Phase 1 forcing cells (pipeline stages forcing_<dataset>).
 
-Two steps:
+Reads the raw blocks of forcing_extract.py (stages extract_<dataset>) and
 
-  block     One Slurm array task per (dataset, calendar year of files). Reads each
-            daily file once (each variable is stored as one full-grid chunk per hour,
-            so we decompress the whole slab anyway) and keeps only the selected cells.
-            Writes raw values, float32 as stored, to a small .npz.
-  assemble  Per dataset: concatenates the blocks, converts to DHSVM units the way
-            H. Yan did for NG-IDL/dhsvm_{wrf,cesm}_1hour, and writes one station file
-            per cell in his format ("MM/DD/YYYY-HH T wind RH SW LW P", AK local time).
+  assemble  per dataset: concatenates the blocks, converts to DHSVM units the way H. Yan does in his
+            scripts for NG-IDL/dhsvm_{wrf,cesm}_1hour, and writes one station file per cell in his format
+            ("MM/DD/YYYY-HH T wind RH SW LW P", AK local time);
+  validate  compares the station files with H. Yan's files for the cells both have.
 
-Conversions (validated against the author's NG-IDL station files with `validate`):
+Conversions (H. Yan's scripts of 8 Dec 2026):
   T   = T2 - 273.15                                   (C)
   W   = hypot(U10, V10)                               (m/s)
-  RH  = min(100 e/es, 99.99), e = Q2*PSFC/(0.622 + 0.378*Q2), es = 611.2 exp(17.67 T/(T+243.5))  (%)
+  RH  = min(100 e/es, 99.99), e = Q2*PSFC/(0.622 + Q2), es = 611.2 exp(17.67 T/(T+243.5))  (%)
+        (Q2 is a mixing ratio. His scripts before 8 Dec 2026 used the specific-humidity form
+        0.622 + 0.378*Q2, which gives RH up to about 1.3 points higher; `legacy_rh`)
   SW  = SWDNB, LW = GLW                               (W/m2)
-  P   = hourly diff of RAINC + RAINNC + 100*(I_RAINC + I_RAINNC), mm -> m
+  P   = hourly diff of RAINC + RAINNC + 100*(I_RAINC + I_RAINNC), negative steps set to 0, mm -> m
   time = UTC - 9 h. CESM (no-leap): Feb 29 UTC is inserted before the shift (details in assemble).
 """
 import argparse
@@ -25,85 +23,23 @@ import json
 import os
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-import re
+import sys
 
 import numpy as np
 
-RAW_ROOT = Path(os.environ.get('RAW_FORCING_ROOT',
-                               '/import/beegfs/CMIP6/arctic-cmip6/NG-IDL-Full-Forcing/whole_AK_forcing'))
-DATASETS = {
-    'WRF_historical': 'WRF/historical/hsf',
-    'WRF_medium': 'WRF/pgw_medium/hsf',
-    'WRF_high': 'WRF/pgw_high/hsf',
-    **{f'CESM_{period}_LE{m}': f'CESM2-LE/cesm2le/{p}C2LE{m}/hsf'
-       for period, p in [('hist', 'h'), ('futu', 'f')] for m in (2, 4, 7, 9)},
-}
-VARS = ['T2', 'U10', 'V10', 'Q2', 'PSFC', 'SWDNB', 'GLW', 'RAINC', 'RAINNC', 'I_RAINC', 'I_RAINNC']
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from forcing_extract import DATASETS, VARS  # noqa: E402
+
 UTC_OFFSET_H = -9
 BUCKET_MM = 100.0
 
 
-def daily_files(dataset):
-    d = RAW_ROOT / DATASETS[dataset]
-    out = []
-    for name in os.listdir(d):
-        m = re.search(r'(\d{4})-(\d{2})-(\d{2})\.nc$', name)
-        if m:
-            out.append((dt.date(*map(int, m.groups())), d / name))
-    out.sort()
-    return out
-
-
-def read_file(args):
-    path, ys, xs = args
-    from netCDF4 import Dataset, chartostring
-    with Dataset(path) as ds:
-        times = [str(t) for t in chartostring(ds['Times'][:])]
-        vals = np.empty((len(VARS), len(times), len(ys)), dtype=np.float32)
-        for i, v in enumerate(VARS):
-            a = ds[v][:]
-            if np.ma.isMaskedArray(a):
-                a = a.filled(np.nan)
-            vals[i] = a[:, ys, xs]
-    return times, vals
-
-
-def cmd_block(args):
-    import pandas as pd
-    places = pd.read_csv(args.places)
-    cells = (places.dropna(subset=['forcing_cell_index'])
-             .drop_duplicates('forcing_cell_index').sort_values('forcing_cell_index'))
-    ys, xs = cells.wrf_y.to_numpy(int), cells.wrf_x.to_numpy(int)
-    files = daily_files(args.dataset)
-    years = sorted({d.year for d, _ in files})
-    year = years[args.index]
-    sel = [p for d, p in files if d.year == year]
-    # The last file of the previous year supplies the accumulated precip before this block.
-    prev = [p for d, p in files if d.year == year - 1][-1:]
-    jobs = [(p, ys, xs) for p in prev + sel]
-    with ProcessPoolExecutor(max_workers=args.workers) as ex:
-        res = list(ex.map(read_file, jobs, chunksize=1))
-    times = [t for r in res for t in r[0]]
-    vals = np.concatenate([r[1] for r in res], axis=1)
-    out = Path(args.out_dir) / args.dataset
-    out.mkdir(parents=True, exist_ok=True)
-    tmp = out / f'block_{year}.tmp.npz'
-    # Source variables are float32; the int32 bucket counters are small (<2**24), so float32 holds them exactly.
-    np.savez(tmp, times=np.array(times), vals=vals, n_prev=len(res[0][0]) if prev else 0,
-             cell_index=cells.forcing_cell_index.to_numpy(int), ys=ys, xs=xs)
-    os.replace(tmp, out / f'block_{year}.npz')
-    print(f'{args.dataset} {year}: {len(sel)} files, {len(times)} hours, {len(ys)} cells')
-
-
-def n_blocks(dataset):
-    return len({d.year for d, _ in daily_files(dataset)})
-
-
 # ----------------------------------------------------------------------------- assemble
 
-def load_blocks(block_dir, years=None):
+def load_blocks(block_dir, years=None, columns=None):
     """Concatenate block files in time order. Drops each block's look-back hours
-    (they duplicate the previous block), so the series is continuous."""
+    (they duplicate the previous block), so the series is continuous. `columns`: keep only
+    these cell columns (positions in the block), to save memory."""
     files = sorted(Path(block_dir).glob('block_*.npz'), key=lambda p: int(p.stem.split('_')[1]))
     if years is not None:
         files = [f for f in files if int(f.stem.split('_')[1]) in years]
@@ -112,7 +48,8 @@ def load_blocks(block_dir, years=None):
         z = np.load(f)
         k = int(z['n_prev']) if i > 0 else 0
         times.append(z['times'][k:])
-        vals.append(z['vals'][:, k:, :])
+        v = z['vals'][:, k:, :]
+        vals.append(v if columns is None else v[:, :, columns])
         if meta is None:
             meta = dict(cell_index=z['cell_index'], ys=z['ys'], xs=z['xs'])
     times = np.concatenate(times)
@@ -120,20 +57,23 @@ def load_blocks(block_dir, years=None):
     return times, vals, meta
 
 
-def convert(vals):
+def convert(vals, legacy_rh=False):
     """Raw float32 values [var, hour, cell] -> DHSVM fields [hour, cell, 6], float32
-    arithmetic as in the author's files, rounded to 4 dp (T, W, RH, SW, LW).
-    Precipitation (m) is returned unrounded; the first hour has P = 0."""
+    arithmetic as in H. Yan's files, rounded to 4 dp (T, W, RH, SW, LW).
+    Precipitation (m) is returned unrounded; the first hour has P = 0.
+    legacy_rh: RH with the specific-humidity form his scripts used before 8 Dec 2026 (validation only)."""
     v = {name: vals[i] for i, name in enumerate(VARS)}
     f32 = np.float32
     t = v['T2'] - f32(273.15)
     w = np.hypot(v['U10'], v['V10'])
     q, ps = v['Q2'], v['PSFC']
-    e = q * ps / (f32(0.622) + f32(0.378) * q)
+    e = q * ps / (f32(0.622) + (f32(0.378) * q if legacy_rh else q))  # Q2 is a mixing ratio
     es = f32(611.2) * np.exp(f32(17.67) * t / (t + f32(243.5)))
-    rh = np.minimum(f32(100.0) * e / es, f32(99.99))  # the author's files cap RH at 99.99
+    rh = np.minimum(f32(100.0) * e / es, f32(99.99))  # H. Yan's files cap RH at 99.99
     acc = (v['RAINC'].astype(np.float64) + v['RAINNC'] + BUCKET_MM * (v['I_RAINC'] + v['I_RAINNC']))
-    p = np.diff(acc, axis=0, prepend=acc[:1]) / 1000.0
+    # the bucket counters keep the sum non-decreasing; float32 rounding can leave a tiny negative step,
+    # which H. Yan's scripts set to 0 too
+    p = np.clip(np.diff(acc, axis=0, prepend=acc[:1]), 0.0, None) / 1000.0
     out = np.empty(t.shape + (6,), dtype=np.float64)
     for j, a in enumerate([t, w, rh, v['SWDNB'], v['GLW']]):
         out[..., j] = np.round(a.astype(np.float64), 4)
@@ -210,19 +150,44 @@ def cmd_assemble(args):
     print(summary)
 
 
+def legacy_rh_series(block_dir, dataset, keys, names):
+    """{station file name: DataFrame(t, RH_legacy)} for the given cells: RH with H. Yan's formula before
+    8 Dec 2026, on our time axis, to check our files against his older ones exactly."""
+    import pandas as pd
+    files = sorted((Path(block_dir) / dataset).glob('block_*.npz'))
+    with np.load(files[0]) as z:
+        order = list(z['cell_index'])
+    cols = [order.index(k) for k in keys]
+    times, vals, _ = load_blocks(Path(block_dir) / dataset, columns=cols)
+    fields = convert(vals, legacy_rh=True)
+    del vals
+    local, fields = to_gregorian_local(times, fields, dataset.startswith('CESM_'))
+    stamps = [t.strftime('%m/%d/%Y-%H') for t in local]
+    return {n: pd.DataFrame(dict(t=stamps, RH_legacy=fields[:, j, 2])) for j, n in enumerate(names)}
+
+
 def cmd_validate(args):
-    """Compare our station files against the author's NG-IDL files for shared cells.
+    """Compare our station files against H. Yan's NG-IDL files for shared cells.
 
     Tolerances are the printed precision of the files: 1e-4 for T, W, RH, SW, LW and 1e-6 m for P.
-    P differences where the author's file has 0 and ours >= 0.05 m are counted separately: they are
-    the bucket-reset hours his script zeroes (PLAN.md 9.3, Q12)."""
+    P differences where his file has 0 and ours >= 0.05 m are counted separately: they are the
+    bucket-reset hours his scripts before 30 Nov 2026 set to 0.
+    With --block-dir and --dataset, RH is also recomputed from the raw blocks with his RH formula
+    before 8 Dec 2026 (RH_legacy): his local NG-IDL files predate that fix, so RH_legacy must match
+    them exactly, and RH (the current formula) differs by the effect of the fix only."""
     import pandas as pd
     ref_dir = Path(args.ref_dir)
     ours = sorted(Path(args.ours_dir).glob('data_*'))
-    shared = [p for p in ours if (ref_dir / p.name).exists()]
+    shared = [p for p in ours if (ref_dir / p.name).exists()][:args.max_cells]
+    legacy = {}
+    if args.block_dir and args.dataset and (Path(args.block_dir) / args.dataset).is_dir() and shared and args.places:
+        pl = pd.read_csv(args.places, dtype={'wrf_key': str}).dropna(subset=['forcing_cell_index'])
+        by_key = pl.drop_duplicates('wrf_key').set_index('wrf_key').forcing_cell_index.astype(int)
+        names = [p.name for p in shared]
+        legacy = legacy_rh_series(args.block_dir, args.dataset, [int(by_key[n[5:]]) for n in names], names)
     cols = ['t', 'T', 'W', 'RH', 'SW', 'LW', 'P']
     rows = []
-    for p in shared[:args.max_cells]:
+    for p in shared:
         a = pd.read_csv(p, sep=' ', header=None, names=cols, dtype={'t': str})
         b = pd.read_csv(ref_dir / p.name, sep=r'\s+', header=None, names=cols, dtype={'t': str})
         m = a.merge(b, on='t', suffixes=('', '_ref'))
@@ -232,6 +197,14 @@ def cmd_validate(args):
             r[f'{c}_max'] = float(d.max())
             r[f'{c}_n_gt_1e-4'] = int((d > 1.01e-4).sum()) if c != 'P' else int((d > 1.01e-6).sum())
         r['P_known_bucket_reset'] = int(((m.P_ref == 0) & (m.P >= 0.05)).sum())
+        if p.name in legacy:
+            g = m.merge(legacy[p.name], on='t')
+            # convert() has rounded to 4 dp already; no second rounding: the CESM Feb 29 hours are means of
+            # two rounded values (5th decimal 0 or 5), printed unrounded in his files as in ours.
+            r['RH_legacy_max'] = float((g.RH_legacy - g.RH_ref).abs().max())
+            r['RH_fix_mean'] = float((g.RH - g.RH_ref).mean())   # effect of his humidity fix, RH points
+            r['RH_fix_max'] = float((g.RH - g.RH_ref).max())
+            r['RH_fix_min'] = float((g.RH - g.RH_ref).min())
         rows.append(r)
     df = pd.DataFrame(rows)
     pd.set_option('display.width', 250)
@@ -248,6 +221,9 @@ def cmd_validate(args):
         for c in cols[1:]:
             summ[f'{c}_max'] = float(df[f'{c}_max'].max()) if len(df) else None
             summ[f'{c}_cells_differ'] = int((df[f'{c}_n_gt_1e-4'] > 0).sum()) if len(df) else None
+        if 'RH_legacy_max' in df:
+            summ.update(RH_legacy_max=float(df.RH_legacy_max.max()), RH_fix_mean=float(df.RH_fix_mean.mean()),
+                        RH_fix_max=float(df.RH_fix_max.max()), RH_fix_min=float(df.RH_fix_min.min()))
         Path(args.json).write_text(json.dumps(dict(ours_dir=str(args.ours_dir), ref_dir=str(ref_dir),
                                                    expected_cells=expected, summary=summ,
                                                    cells=df.to_dict('records')), indent=1) + '\n')
@@ -256,16 +232,6 @@ def cmd_validate(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
-    b = sub.add_parser('block')
-    b.add_argument('--dataset', required=True, choices=list(DATASETS))
-    b.add_argument('--index', type=int, required=True, help='0-based year index (Slurm array id)')
-    b.add_argument('--places', required=True)
-    b.add_argument('--out-dir', required=True)
-    b.add_argument('--workers', type=int, default=8)
-    b.set_defaults(func=cmd_block)
-    n = sub.add_parser('nblocks')
-    n.add_argument('--dataset', required=True, choices=list(DATASETS))
-    n.set_defaults(func=lambda a: print(n_blocks(a.dataset)))
     s = sub.add_parser('assemble')
     s.add_argument('--dataset', required=True, choices=list(DATASETS))
     s.add_argument('--places', required=True)
@@ -279,6 +245,8 @@ def main():
     v.add_argument('--max-cells', type=int, default=1000)
     v.add_argument('--json', help='also write the comparison as JSON (pipeline report)')
     v.add_argument('--places', help='place table, to record the expected number of station files')
+    v.add_argument('--block-dir', help='raw blocks (extract stage output), for the RH_legacy check')
+    v.add_argument('--dataset', choices=list(DATASETS))
     v.set_defaults(func=cmd_validate)
     args = ap.parse_args()
     args.func(args)

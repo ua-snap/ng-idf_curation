@@ -15,7 +15,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import forcing  # noqa: E402  (dataset -> archive directory map)
+import forcing_extract as forcing  # noqa: E402  (dataset -> archive directory map)
 
 
 def sha256(path):
