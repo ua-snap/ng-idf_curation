@@ -1,6 +1,6 @@
 # NG-IDF curves from the coverages on Zeus
 
-_Generated 2026-12-02 by [`scripts/reports/coverage_report.py`](../../scripts/reports/coverage_report.py)
+_Generated 2026-12-15 by [`scripts/reports/coverage_report.py`](../../scripts/reports/coverage_report.py)
 from the coverages on SNAP's Rasdaman server (zeus.snap.uaf.edu). Run it again to refresh the report; it needs only network access._
 
 This report reads the NG-IDF coverages the way the SNAP API will: it fetches the stored Gumbel fit of every
@@ -17,13 +17,14 @@ precipitation alone would be undersized. All depths are in mm over the duration 
 
 | Coverage | Shape (axes) | Created | Processing code | Size |
 |---|---|---|---|---:|
+| [`ngidf_places_fit_all_landcover`](https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=DescribeCoverage&COVERAGEID=ngidf_places_fit_all_landcover&outputType=GeneralGridCoverage) | location 565 × land_cover 10 × dataset 24 × variable 2 × duration 7 | 2026-12-14 | `0a06b0f` | 19.0 MB |
 | [`ngidf_places_fit`](https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=DescribeCoverage&COVERAGEID=ngidf_places_fit&outputType=GeneralGridCoverage) | location 565 × dataset 24 × variable 2 × duration 7 | 2026-11-24 | `214e001` | 1.9 MB |
-| [`ngidf_places_fit_all_landcover`](https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=DescribeCoverage&COVERAGEID=ngidf_places_fit_all_landcover&outputType=GeneralGridCoverage) | location 565 × land_cover 10 × dataset 24 × variable 2 × duration 7 | 2026-12-01 | `a65d64e` | 19.0 MB |
 
-- `ngidf_places_fit` holds every place at its default land cover. The community sections below read it.
-- `ngidf_places_fit_all_landcover` adds the `land_cover` axis: each place's default land cover (given by the attribute `current_land_cover`) plus
-  the same place run with each other land cover of the app's Point Mode, where those runs exist. The
-  land-cover section reads it, and the checks compare the two coverages.
+- `ngidf_places_fit_all_landcover` is the current release. It holds each place at its default land cover (given by the attribute
+  `current_land_cover`) and the same place run with each other land cover of the app's Point Mode, where those
+  runs exist. Every section below reads it.
+- `ngidf_places_fit` is an older release, kept on the server: every place at its default land cover, without the
+  `land_cover` axis. Only the comparison at the end of section 6 reads it.
 - Model: https://github.com/hydro-yan/NG_IDF_AWS.git branch feature/add_spatial_map commit a582a5cf22e2142740e2839abf3f89213c27dc56.
 - Unless a table says otherwise: dataset **WRF (ERA5), historical**, duration **24 h**, return period **100 years**.
 
@@ -43,14 +44,14 @@ precipitation-based design would be undersized at that return period.
 
 | Place | Daymet, historical | WRF (ERA5), historical | WRF, PGW medium | WRF, PGW high | CESM2-LE historical, mean of 4 | CESM2-LE future, mean of 4 |
 |---|---:|---:|---:|---:|---:|---:|
-| Fairbanks (AK124) | 46.0 / 44.7 (+3%) | 59.9 / 55.8 (+7%) | 64.7 / 58.8 (+10%) | 74.2 / 68.7 (+8%) | 68.1 / 67.8 (+0%) | 81.5 / 79.5 (+3%) |
-| Chena Hot Springs (AK62) | 44.3 / 48.7 (-9%) | 70.1 / 73.4 (-4%) | 66.9 / 69.4 (-4%) | 73.9 / 76.5 (-3%) | 63.7 / 73.9 (-14%) | 76.6 / 83.9 (-9%) |
-| Anchorage (AK15) | 60.1 / 49.3 (+22%) | 90.5 / 87.8 (+3%) | 103.5 / 93.8 (+10%) | 101.1 / 92.4 (+9%) | 97.3 / 83.5 (+16%) | 101.3 / 98.1 (+3%) |
-| Juneau (AK172) | 126.6 / 96.7 (+31%) | 210.2 / 214.5 (-2%) | 234.1 / 231.2 (+1%) | 247.4 / 250.8 (-1%) | 270.6 / 261.7 (+3%) | 259.7 / 258.2 (+1%) |
-| Gustavus (AK142) | 113.7 / 117.8 (-3%) | 123.1 / 126.5 (-3%) | 150.7 / 154.8 (-3%) | 130.8 / 135.7 (-4%) | 122.9 / 126.1 (-3%) | 136.0 / 139.1 (-2%) |
-| Bethel (AK36) | 50.5 / 38.1 (+32%) | 64.3 / 58.7 (+10%) | 62.5 / 56.2 (+11%) | 70.8 / 62.1 (+14%) | 65.9 / 62.7 (+5%) | 68.4 / 66.5 (+3%) |
-| Utqiaġvik (AK418) | 19.6 / 20.6 (-5%) | 69.8 / 29.2 (+139%) | 64.3 / 29.6 (+118%) | 52.8 / 30.4 (+74%) | 48.2 / 32.5 (+48%) | 52.5 / 48.8 (+8%) |
-| Arctic Village (AK22) | 29.4 / 34.7 (-15%) | 63.7 / 47.8 (+33%) | 60.6 / 61.3 (-1%) | 64.6 / 62.8 (+3%) | 62.5 / 55.1 (+13%) | 62.8 / 55.3 (+14%) |
+| Fairbanks (AK124) | 46.0 / 44.7 (+3%) | 59.8 / 55.8 (+7%) | 64.5 / 58.8 (+10%) | 74.1 / 68.7 (+8%) | 68.1 / 67.8 (+0%) | 81.4 / 79.5 (+2%) |
+| Chena Hot Springs (AK62) | 44.2 / 48.7 (-9%) | 70.0 / 73.4 (-5%) | 66.6 / 69.4 (-4%) | 73.8 / 76.5 (-4%) | 63.5 / 73.9 (-14%) | 76.3 / 83.9 (-9%) |
+| Anchorage (AK15) | 60.1 / 49.3 (+22%) | 90.6 / 87.8 (+3%) | 103.6 / 93.8 (+10%) | 101.2 / 92.4 (+9%) | 97.6 / 83.5 (+17%) | 101.3 / 98.1 (+3%) |
+| Juneau (AK172) | 126.6 / 96.7 (+31%) | 210.4 / 214.5 (-2%) | 234.3 / 231.2 (+1%) | 247.5 / 250.8 (-1%) | 270.5 / 261.7 (+3%) | 259.8 / 258.2 (+1%) |
+| Gustavus (AK142) | 113.5 / 117.8 (-4%) | 122.8 / 126.5 (-3%) | 150.3 / 154.8 (-3%) | 130.5 / 135.7 (-4%) | 122.7 / 126.1 (-3%) | 135.6 / 139.1 (-3%) |
+| Bethel (AK36) | 50.5 / 38.1 (+32%) | 64.4 / 58.7 (+10%) | 64.5 / 56.2 (+15%) | 70.5 / 62.1 (+13%) | 66.0 / 62.7 (+5%) | 68.4 / 66.5 (+3%) |
+| Utqiaġvik (AK418) | 19.6 / 20.6 (-5%) | 69.4 / 29.2 (+138%) | 64.1 / 29.6 (+117%) | 53.0 / 30.4 (+75%) | 48.0 / 32.5 (+48%) | 52.3 / 48.8 (+7%) |
+| Arctic Village (AK22) | 29.3 / 34.7 (-15%) | 63.7 / 47.8 (+33%) | 60.4 / 61.3 (-1%) | 64.4 / 62.8 (+2%) | 62.5 / 55.1 (+13%) | 62.8 / 55.3 (+14%) |
 
 _Daymet is daily, so it has curves for 24, 48 and 72 h only. The CESM2-LE columns are the mean of the 4
 members (LE2, LE4, LE7, LE9), as in the app. Historical periods are water years 1991–2021; WRF PGW and the
@@ -64,14 +65,14 @@ CESM2-LE future runs are water years 2035–2065. Numbers: [`ng_vs_p.csv`](./ngi
 
 | Place | WRF historical (mm) | WRF PGW medium | WRF PGW high | CESM2-LE hist. mean (mm) | CESM2-LE future mean | CESM2-LE members | CESM2-LE near-term |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Fairbanks (AK124) | 59.9 | +8% | +24% | 68.1 | +20% | +10% to +27% | +10% |
-| Chena Hot Springs (AK62) | 70.1 | -5% | +5% | 63.7 | +20% | +2% to +36% | +13% |
-| Anchorage (AK15) | 90.5 | +14% | +12% | 97.3 | +4% | -20% to +21% | +8% |
-| Juneau (AK172) | 210.2 | +11% | +18% | 270.6 | -4% | -16% to +11% | -4% |
-| Gustavus (AK142) | 123.1 | +22% | +6% | 122.9 | +11% | -8% to +29% | +4% |
-| Bethel (AK36) | 64.3 | -3% | +10% | 65.9 | +4% | -1% to +10% | +6% |
-| Utqiaġvik (AK418) | 69.8 | -8% | -24% | 48.2 | +9% | -12% to +35% | +10% |
-| Arctic Village (AK22) | 63.7 | -5% | +1% | 62.5 | +0% | -5% to +5% | -7% |
+| Fairbanks (AK124) | 59.8 | +8% | +24% | 68.1 | +20% | +10% to +27% | +10% |
+| Chena Hot Springs (AK62) | 70.0 | -5% | +5% | 63.5 | +20% | +2% to +36% | +13% |
+| Anchorage (AK15) | 90.6 | +14% | +12% | 97.6 | +4% | -20% to +21% | +7% |
+| Juneau (AK172) | 210.4 | +11% | +18% | 270.5 | -4% | -16% to +12% | -4% |
+| Gustavus (AK142) | 122.8 | +22% | +6% | 122.7 | +11% | -9% to +29% | +4% |
+| Bethel (AK36) | 64.4 | +0% | +10% | 66.0 | +4% | -0% to +10% | +6% |
+| Utqiaġvik (AK418) | 69.4 | -8% | -24% | 48.0 | +9% | -13% to +35% | +9% |
+| Arctic Village (AK22) | 63.7 | -5% | +1% | 62.5 | +0% | -6% to +6% | -6% |
 
 _WRF PGW medium and high: pseudo-global-warming runs of WY2035–2065 compared with WRF historical.
 CESM2-LE future mean: the mean curve of the 4 members, WY2035–2065 against WY1991–2021. Members: the range
@@ -84,14 +85,14 @@ of the 4 members' own changes. Near-term: the 15-year windows WY2035–2049 agai
 
 | Place | 1 h | 3 h | 6 h | 12 h | 24 h | 48 h | 72 h |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Fairbanks (AK124) | 17.9 (1.02) | 29.7 (0.99) | 36.1 (1.07) | 47.7 (1.10) | 59.9 (1.07) | 83.1 (1.26) | 102.2 (1.44) |
-| Chena Hot Springs (AK62) | 17.0 (0.93) | 29.2 (0.97) | 38.0 (0.98) | 53.2 (1.00) | 70.1 (0.96) | 83.4 (0.94) | 92.5 (0.92) |
-| Anchorage (AK15) | 10.6 (0.99) | 24.9 (1.02) | 41.0 (0.97) | 64.6 (0.97) | 90.5 (1.03) | 104.3 (1.09) | 109.8 (1.08) |
-| Juneau (AK172) | 19.9 (1.01) | 53.4 (0.97) | 94.0 (0.95) | 151.3 (0.96) | 210.2 (0.98) | 279.4 (1.06) | 340.7 (1.19) |
-| Gustavus (AK142) | 14.0 (0.99) | 35.9 (1.00) | 60.3 (0.99) | 86.7 (0.98) | 123.1 (0.97) | 134.2 (0.95) | 144.3 (0.97) |
-| Bethel (AK36) | 19.1 (1.01) | 30.3 (1.00) | 35.9 (1.04) | 44.8 (1.03) | 64.3 (1.10) | 86.1 (1.24) | 102.0 (1.35) |
-| Utqiaġvik (AK418) | 6.5 (0.97) | 15.1 (1.16) | 23.8 (1.36) | 39.5 (1.77) | 69.8 (2.39) | 110.6 (3.18) | 128.4 (3.33) |
-| Arctic Village (AK22) | 17.0 (0.99) | 28.5 (1.02) | 38.8 (1.08) | 54.0 (1.28) | 63.7 (1.33) | 84.6 (1.50) | 102.6 (1.56) |
+| Fairbanks (AK124) | 17.9 (1.02) | 29.7 (0.99) | 36.1 (1.07) | 47.5 (1.10) | 59.8 (1.07) | 83.0 (1.26) | 102.1 (1.44) |
+| Chena Hot Springs (AK62) | 17.0 (0.93) | 29.2 (0.97) | 38.0 (0.98) | 53.2 (1.00) | 70.0 (0.95) | 83.1 (0.93) | 92.2 (0.92) |
+| Anchorage (AK15) | 10.6 (0.99) | 24.9 (1.02) | 41.1 (0.98) | 64.7 (0.97) | 90.6 (1.03) | 104.4 (1.09) | 109.7 (1.08) |
+| Juneau (AK172) | 19.8 (1.01) | 53.3 (0.96) | 93.6 (0.95) | 151.0 (0.95) | 210.4 (0.98) | 279.4 (1.06) | 339.4 (1.18) |
+| Gustavus (AK142) | 14.0 (0.99) | 35.9 (1.00) | 60.2 (0.99) | 86.6 (0.98) | 122.8 (0.97) | 133.9 (0.95) | 143.9 (0.96) |
+| Bethel (AK36) | 19.0 (1.01) | 30.2 (1.00) | 36.3 (1.05) | 47.0 (1.08) | 64.4 (1.10) | 86.3 (1.24) | 102.0 (1.35) |
+| Utqiaġvik (AK418) | 6.5 (0.97) | 15.2 (1.17) | 23.9 (1.37) | 39.4 (1.77) | 69.4 (2.38) | 110.1 (3.17) | 127.7 (3.31) |
+| Arctic Village (AK22) | 17.0 (0.99) | 28.5 (1.02) | 38.8 (1.08) | 54.0 (1.28) | 63.7 (1.33) | 84.5 (1.50) | 102.2 (1.56) |
 
 _Numbers: [`durations.csv`](./ngidf_coverage_report_files/durations.csv)._
 
@@ -109,11 +110,11 @@ Interior table, LAI and height 0 for Open, and the Grass values for Moss.
 
 | Place | open | evergreen | deciduous | mixed | crop | grass | shrub | pasture | wetland | moss | P |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Central (AK54) | 60.8 | 56.5 | **53.5** | 55.2 | 56.6 | 57.2 | 57.3 | 57.1 | 54.2 | 57.2 | 60.2 |
-| Chena Hot Springs (AK62) | 78.9 | **70.1** | 68.7 | 69.5 | 74.5 | 75.1 | 75.3 | 75.1 | 68.7 | 75.1 | 73.4 |
-| Fairbanks (AK124) | **59.9** | 51.0 | 49.3 | 50.1 | 55.3 | 55.6 | 55.9 | 55.8 | 49.8 | 55.6 | 55.8 |
-| Salcha (AK344) | 77.0 | 74.5 | 72.9 | 73.7 | 70.9 | 71.7 | 72.0 | 71.7 | **—** | 71.7 | 77.5 |
-| Murphy Dome Long Range Radar Site (AK571) | 89.5 | 85.7 | 85.0 | 85.2 | 87.4 | 87.7 | **88.6** | 87.8 | 84.8 | 87.7 | 85.4 |
+| Central (AK54) | 60.9 | 55.3 | **53.2** | 54.0 | 58.3 | 58.7 | 58.4 | 58.5 | 53.1 | 58.7 | 60.2 |
+| Chena Hot Springs (AK62) | 78.8 | **70.0** | 67.8 | 68.8 | 76.2 | 76.6 | 76.3 | 76.5 | 68.2 | 76.6 | 73.4 |
+| Fairbanks (AK124) | **59.8** | 49.9 | 47.7 | 48.8 | 57.0 | 57.4 | 57.2 | 57.4 | 48.7 | 57.4 | 55.8 |
+| Salcha (AK344) | 77.0 | 73.8 | 71.6 | 72.9 | 73.7 | 74.2 | 73.7 | 73.9 | **72.3** | 74.2 | 77.5 |
+| Murphy Dome Long Range Radar Site (AK571) | 89.4 | 85.0 | 83.9 | 84.5 | 88.5 | 88.7 | **88.4** | 88.7 | 84.1 | 88.7 | 85.4 |
 
 _Bold: the place's default land cover. Numbers, with the band: [`landcover.csv`](./ngidf_coverage_report_files/landcover.csv)._
 
@@ -122,14 +123,25 @@ _Bold: the place's default land cover. Numbers, with the band: [`landcover.csv`]
 | Check | Result |
 |---|---|
 | Both coverages list the same 565 places in the same order | yes |
-| Default-land-cover slice of `ngidf_places_fit_all_landcover` (from `current_land_cover`) equals `ngidf_places_fit` | identical: 178,438 curves; largest difference in ξ 0 mm, in α 0 mm; same nodata pattern: yes; same n_fit: yes |
 | P is the same for every land cover | largest spread of P's ξ across covers at the 5 land-cover places: 0 mm |
-| Places with no curve at all | 19: AK10, AK46, AK72, AK98, AK156, AK167, AK199, AK209, AK222, AK257, AK271, AK356, AK357, AK441, AK466, AK471, AK472, AK479, AK537 |
-| Curves rebuilt from the fit vs the 51-point curves (from the coverage metadata, measured when it was built) | 193,198 curves; largest difference in depth 0.0051 mm, in ensemble range 0.0051 mm |
+| Places with no curve at all | 9: AK199, AK209, AK257, AK271, AK357, AK441, AK466, AK472, AK479 |
+| Curves rebuilt from the fit vs the 51-point curves (from the coverage metadata, measured when it was built) | 196,806 curves; largest difference in depth 0.0051 mm, in ensemble range 0.0051 mm |
+
+**Compared with the older release.** The default-land-cover slice of `ngidf_places_fit_all_landcover` against `ngidf_places_fit`, over every
+dataset and duration, at the 100-year depth:
+
+| | Result |
+|---|---|
+| Places with NG curves | 545 in `ngidf_places_fit`, 556 in `ngidf_places_fit_all_landcover` |
+| Curves | 178,438 in both; 3,608 only in `ngidf_places_fit_all_landcover`, 0 only in `ngidf_places_fit`; same number of years fitted: yes |
+| Precipitation (`P`) | 89,219 of 89,219 identical |
+| NG (`W_veg`) | 89,219 curves; median change -0.07%, 5th to 95th percentile -0.7% to +0.4%, largest -20% |
+
+What changed between the releases is in the [README history](../../README.md#history).
 
 <details><summary>Why those places, and other nodata entries (the coverage's <code>nodata_locations</code> attribute)</summary>
 
-All entries are nodata for AK357 Shemya Station, AK441 Eareckson Air Station, AK472 Hazen Bay Refuge, AK479 Nunivak Island Refuge: no Daymet land cell lies within 1.5 km (the app boundary rule), so the app would not run there. All entries are nodata for AK466 Bogoslof Island Refuge: the 1 km cell has no NLCD land cover, so the app has no default inputs. WRF and CESM entries are nodata for AK160 Hyder: the place lies outside the 4 km grid. AK10 Alexander Creek: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK46 Boswell Bay: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK72 Chistochina: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK98 Dot Lake: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK156 Houston: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK167 Indian River: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK199 Kiwalik: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK209 Kongiganak: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK222 Last Tetlin Village: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK257 Nakeen: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK271 Newtok: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK344 Salcha: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK356 Shaktoolik: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK471 Fox River Flats Critical Habitat Area: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK537 Point Possession: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. Daymet entries are nodata wherever Daymet forcing is unavailable, and for 1 to 12 hour durations.
+All entries are nodata for AK357 Shemya Station, AK441 Eareckson Air Station, AK472 Hazen Bay Refuge, AK479 Nunivak Island Refuge: no Daymet land cell lies within 1.5 km (the app boundary rule), so the app would not run there. All entries are nodata for AK466 Bogoslof Island Refuge: the 1 km cell has no NLCD land cover, so the app has no default inputs. WRF and CESM entries are nodata for AK160 Hyder: the place lies outside the 4 km grid. AK199 Kiwalik: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK209 Kongiganak: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK257 Nakeen: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. AK271 Newtok: DHSVM stopped for 12 dataset(s) with the message: Wind profile error: Trunk space height below 'center' of lower boundary. The app would stop the same way for these inputs, so those entries are nodata. Daymet entries are nodata wherever Daymet forcing is unavailable, and for 1 to 12 hour durations.
 
 </details>
 
@@ -159,9 +171,9 @@ each return period. Part of the k table (`ci_k_table` in the metadata; y is the 
 | 100 | 4.600 | 3.350 | 6.015 | 2.845 | 6.699 |
 | 500 | 6.214 | 4.569 | 8.079 | 3.906 | 8.983 |
 
-Example: Fairbanks, WRF (ERA5), historical, NG, 24 h: ξ = 24.85 mm, α = 7.62 mm,
-n_fit = 31. The 100-year depth is 24.85 + 7.62 × 4.600 =
-59.9 mm, with a 90% band of 50.4 to 70.7 mm.
+Example: Fairbanks, WRF (ERA5), historical, NG, 24 h: ξ = 24.83 mm, α = 7.60 mm,
+n_fit = 31. The 100-year depth is 24.83 + 7.60 × 4.600 =
+59.8 mm, with a 90% band of 50.3 to 70.5 mm.
 
 **Requests.** The report fetches each whole coverage as netCDF (the metadata comes with it):
 
@@ -173,7 +185,7 @@ https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=GetCove
 One place as JSON (each cell is the string `"xi alpha n_fit"`, `null` for nodata):
 
 ```
-https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=GetCoverage&COVERAGEID=ngidf_places_fit&SUBSET=location(117)&FORMAT=application/json
+https://zeus.snap.uaf.edu/rasdaman/ows?SERVICE=WCS&VERSION=2.1.0&REQUEST=GetCoverage&COVERAGEID=ngidf_places_fit_all_landcover&SUBSET=land_cover(0)&SUBSET=location(117)&FORMAT=application/json
 ```
 
 ## Appendix: the places shown

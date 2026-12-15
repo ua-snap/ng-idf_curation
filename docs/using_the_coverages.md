@@ -8,17 +8,20 @@ how to turn the stored fit into a curve and its confidence band, with a tested P
 
 | Coverage ID on Zeus | Axes | Size | Made by |
 |---|---|---:|---|
-| `ngidf_places_fit_all_landcover` | `location` 565 × `land_cover` 10 × `dataset` 24 × `variable` 2 × `duration` 7 | 19 MB | Flow run `theta-adib-y` (2026-12-01, curation commit `a65d64e`): the current layout |
-| `ngidf_places_fit` | `location` 565 × `dataset` 24 × `variable` 2 × `duration` 7 | 1.9 MB | Flow run `omega-sakurai-r` (2026-11-24, curation commit `214e001`): the layout before the land-cover axis, each place at its default land cover |
+| `ngidf_places_fit_all_landcover` | `location` 565 × `land_cover` 10 × `dataset` 24 × `variable` 2 × `duration` 7 | 19 MB | Flow run `epsilon5-lerishi` (2026-12-14, curation commit `0a06b0f`): **the current release** |
+| `ngidf_places_fit` | `location` 565 × `dataset` 24 × `variable` 2 × `duration` 7 | 1.9 MB | Flow run `omega-sakurai-r` (2026-11-24, curation commit `214e001`): an older release, before the land-cover axis, each place at its default land cover |
 
 Both hold the Gumbel fit behind each curve (ξ, α, n_fit), not the curves themselves. Every flow run also
 delivers two larger coverages that are **not** ingested: `ngidf_places` (the curves at 51 return periods, with
 the app's own bootstrap band) and `ngidf_places_am` (the annual maxima behind each curve). All of them, with
 their `wcst_import` recipes, are in the run's package folder, `rasdaman/` (see the [README](../README.md)).
 
-The coverage ID is set at ingestion. The repo's recipes name the fit coverage `ngidf_places_fit`; the land-cover
-version was ingested as `ngidf_places_fit_all_landcover` so that both layouts could be served side by side.
-Their default-land-cover values are identical (checked in the [coverage report](reports/ngidf_coverage_report.md)).
+The coverage ID is set at ingestion. The repo's recipes name the fit coverage `ngidf_places_fit`; the current
+release was ingested as `ngidf_places_fit_all_landcover`, and the older `ngidf_places_fit` is kept next to it.
+Read current values from `ngidf_places_fit_all_landcover`. `ngidf_places_fit` predates H. Yan's answers of
+8 Dec 2026 (humidity fix, canopy heights, Daymet inputs): its precipitation curves are identical, its NG curves
+differ by a median of −0.07% and up to 20%, and it has 11 fewer places with NG curves (compared in the
+[coverage report](reports/ngidf_coverage_report.md#6-checks-on-the-coverages)).
 
 ## Axes
 
@@ -100,7 +103,7 @@ and an ensemble-mean cell has `null` for n_fit.
 
 `current_land_cover[location]` is the index of the place's **default land cover**, the one the pipeline's
 `defaults` stage gives it (H. Yan's table, or the most common NLCD 2016 class in its 1 km cell). That entry is
-the place as it is, with its own LAI and canopy height, and it is what `ngidf_places_fit` holds. Every other index is the same place
+the place as it is, with its own LAI and canopy height, and it is what `ngidf_places_fit` holds (in its older release). Every other index is the same place
 run with a different cover (to show the effect of fire, clearing or development). For now those exist only for 5
 test places (Central, Chena Hot Springs, Fairbanks, Salcha, Murphy Dome); everywhere else they are nodata. Their
 LAI and canopy height are a provisional stand-in until H. Yan gives a rule, so don't publish them yet.

@@ -331,7 +331,7 @@ python3 -I ngidf/pipeline.py package --out-dir ~/tmp/pkg --python /import/beegfs
 
 **Ingestion into Rasdaman** is a separate, manual step on the Rasdaman server, with the recipes in `rasdaman/`.
 The recipes expect each file under `/opt/rasdaman-storage/coverage_data/<coverage>/`. The coverage ID comes from
-the recipe's `input.coverage_id`; the land-cover version is served as `ngidf_places_fit_all_landcover`, next to
+the recipe's `input.coverage_id`; the current release is served as `ngidf_places_fit_all_landcover`, next to
 the older `ngidf_places_fit`.
 
 **Comparison with a previous release** is off for now (`BASELINE_MODEL` and `BASELINE_COVERAGE_DIR` are empty
@@ -353,8 +353,8 @@ result of the app's method, run once per release. Three coverages, all indexed b
 
 | Coverage ID | From | Layout |
 |---|---|---|
-| `ngidf_places_fit_all_landcover` | Flow run `theta-adib-y`, 2026-12-01 | `location × land_cover × dataset × variable × duration` (the current layout) |
-| `ngidf_places_fit` | Flow run `omega-sakurai-r`, 2026-11-24 | `location × dataset × variable × duration` (before the land-cover axis): each place at its default land cover |
+| `ngidf_places_fit_all_landcover` | Flow run `epsilon5-lerishi`, 2026-12-14 (ingested 2026-12-15) | `location × land_cover × dataset × variable × duration`: **the current release** |
+| `ngidf_places_fit` | Flow run `omega-sakurai-r`, 2026-11-24 | `location × dataset × variable × duration` (before the land-cover axis): an older release, each place at its default land cover, kept for comparison |
 
 The other two coverages are delivered with every run but not ingested. These are used for testing to ensure that 
 the lightweight storage of Gumbel parameters and k-tables in the "fit" coverages match the heavier weight storage of all CI values in the
@@ -561,29 +561,30 @@ Large data lives outside the repo, in `DATA_ROOT`:
 
 ## Status, history and open items
 
-_As of 2026-12-14._
+_As of 2026-12-15._
 
 ### Where things stand
 
-- **Phase 1A and 1B are on `main`** (pull requests #2, #3; documentation #4). Release `omega-sakurai-r`
-  (2026-11-24) is on Zeus as `ngidf_places_fit`; flow run `theta-adib-y` (2026-12-01; the `land_cover` axis,
-  other covers at the 5 reference places) as `ngidf_places_fit_all_landcover`.
-- **Branch `hyan-dec08-updates`** applies H. Yan's answers of 8 Dec 2026: his final height rule and his new
+- **Phase 1A and 1B are on `main`** (pull requests #2, #3; documentation #4; H. Yan's 8 Dec answers #5). Flow
+  run `epsilon5-lerishi` (2026-12-14; the `land_cover` axis, other covers at the 5 reference places) is on Zeus
+  as `ngidf_places_fit_all_landcover`, the current release. The older release `omega-sakurai-r` (2026-11-24)
+  stays on Zeus as `ngidf_places_fit` for comparison.
+- **H. Yan's answers of 8 Dec 2026** (pull request #5) apply H. Yan's answers of 8 Dec 2026: his final height rule and his new
   defaults table; his LAI tile-edge rule; RH from `Q2` as a mixing ratio (his fix); Daymet with his cell-mean
   elevation (GLO-90 outside his file), his great-circle wind cell and his RH formula; and the raw WRF/CESM
   extraction split into its own `extract_<dataset>` stages, seeded from the existing blocks, so the fixes don't
   read the 30 TB archive again. Flow run `epsilon5-lerishi` (2026-12-14) passed: 6,661 of 6,709 runs (the 48
   failures are the 4 wetland places below 0.775 m, in all 12 datasets); precipitation curves identical to
   `theta-adib-y`; water-to-ground 100-year depths change by a median of −0.07% (most within ±1%, up to 20% at
-  wetland places with the new tree height). Not yet merged or ingested.
+  wetland places with the new tree height).
 - **Prefect flow:** branch `ng-idf-pipeline`, pushed. It is merged into the prefect repo's `main` once someone
   other than its author has run the whole flow. Served from tmux as `jdpaul3` on chinook04.
 - All results are **provisional** until H. Yan's soil-temperature DHSVM is out and run.
 
-Effects of the branch on the inputs: 56 places change canopy height (wetland places now take the tree height;
+Effects of these changes on the inputs: 56 places change canopy height (wetland places now take the tree height;
 places in H. Yan's table take his new heights) and no place changes land cover; wetland places below DHSVM's
 0.775 m limit drop from 15 to 4 (the treeless ones: Kiwalik, Kongiganak, Nakeen, Newtok); WRF/CESM RH drops by
-about 0.2–0.3 points on average (at most about 1.3).
+about 0.2–0.3 points on average (at most about 2).
 
 Tests show that LAI ±0.1 and height ±2 m move the 100-year NG values by at most 1.5% and leave precipitation
 curves unchanged.
@@ -635,7 +636,6 @@ curves unchanged.
 - Decide whether to ingest `ngidf_places` and `ngidf_places_am` as well.
 - Merge `ng-idf-pipeline` into the prefect repo's `main` once someone other than its author has run the whole
   flow.
-- Run the branch `hyan-dec08-updates` as a flow, check the package, merge, re-ingest the fit coverage.
 - Compare our WRF/CESM station files with H. Yan's regenerated ones (on NERSC) once we have a copy.
 - Open questions: running the land around each town (zones; H. Yan suggests showing the zone's range and land
   cover, and a regional mean along rivers), anchoring (H. Yan: apply the NG change to the Daymet NG-IDF, with
